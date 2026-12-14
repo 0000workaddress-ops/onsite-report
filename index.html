@@ -1,0 +1,777 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#30558b">
+<title>オンサイト報告</title>
+<style>
+*{box-sizing:border-box}
+body{font:16px system-ui;background:#edf2f7;color:#172b40;margin:0;padding:12px;max-width:800px;margin:auto}
+h1{font-size:25px;margin:12px 0 4px}
+h2{font-size:18px;margin:0 0 10px}
+section{background:white;padding:14px;border-radius:12px;margin-bottom:12px}
+label{display:block;font-size:14px;font-weight:600;margin:9px 0 5px}
+input,select,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #bac7d5;border-radius:8px;min-height:44px}
+input,textarea{background:white;color:#172b40}
+button{background:#30558b;color:white;border:0;margin-top:5px;cursor:pointer}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.measure{display:flex;gap:4px}
+.measure input{min-width:0}
+.measure button{width:44px;margin:0;flex-shrink:0}
+textarea{min-height:85px}
+input[type=checkbox]{width:22px;height:22px;min-height:22px;vertical-align:middle}
+.check{font-weight:400;padding:4px}
+.green{background:#167447}
+.red{background:#ad4141}
+.gray{background:#64748b}
+small{color:#64748b}
+.hidden{display:none!important}
+.item{border-bottom:1px solid #ddd;padding:10px 0}
+#saveStatus{font-size:13px;color:#167447}
+#error{color:#ad4141;overflow-wrap:anywhere}
+input[readonly],textarea[readonly]{background:#f5f7fa}
+.controls{display:flex;gap:5px}
+.controls button{font-size:14px;padding:6px}
+</style>
+</head>
+<body>
+<h1>オンサイト報告</h1>
+<small>Ver.2.0 ／ Webアプリ版</small>
+<p id="saveStatus">読み込み中</p>
+<p id="error"></p>
+
+<div class="pair" style="margin-bottom:12px">
+<button id="newCase">＋ 新規案件</button>
+<button id="historyButton">報告履歴</button>
+<button id="settingsButton">項目設定</button>
+<button id="backupButton">バックアップ</button>
+</div>
+
+<section id="historyPanel" class="hidden">
+<h2>報告履歴</h2>
+<input id="search" placeholder="案件番号・内容で検索">
+<div id="historyList"></div>
+<button class="gray" data-close="historyPanel">閉じる</button>
+</section>
+
+<section id="settingsPanel" class="hidden">
+<h2>項目設定</h2>
+<label>故障内容</label>
+<div id="faultSettings"></div>
+<input id="addFault" placeholder="新しい故障内容">
+<button id="addFaultButton">＋ 故障内容を登録</button>
+<label>修理内容</label>
+<div id="repairSettings"></div>
+<input id="addRepair" placeholder="新しい修理内容">
+<button id="addRepairButton">＋ 修理内容を登録</button>
+<button id="defaultSettings" class="red">項目を初期設定に戻す</button>
+<button class="gray" data-close="settingsPanel">閉じる</button>
+</section>
+
+<section id="backupPanel" class="hidden">
+<h2>バックアップ・復元</h2>
+<p>履歴・下書き・設定をファイルに保存できます。</p>
+<button id="exportButton">バックアップを保存</button>
+<label>バックアップから復元</label>
+<input type="file" id="importFile" accept=".json,application/json">
+<button class="gray" data-close="backupPanel">閉じる</button>
+</section>
+
+<div id="reportFields">
+<section>
+<h2>案件情報</h2>
+<label>案件番号（FC省略可）</label>
+<input id="fc" inputmode="numeric">
+
+<div class="pair">
+<div>
+<label>開始</label>
+<input id="start" inputmode="numeric" placeholder="1630">
+<button id="nowStart">現在時刻</button>
+</div>
+<div>
+<label>終了</label>
+<input id="end" inputmode="numeric" placeholder="1730">
+<button id="nowEnd">現在時刻</button>
+</div>
+</div>
+
+<label>結果</label>
+<select id="result">
+<option></option>
+<option>復旧</option>
+<option>未復旧</option>
+</select>
+</section>
+
+<section>
+<h2>受光値・ロス</h2>
+<div class="pair">
+<b>改善前</b><b>改善後</b>
+</div>
+<div id="measure"></div>
+<div class="pair">
+<div>
+<label>ロス（自動）</label>
+<input id="loss" readonly>
+</div>
+<div>
+<label>ロス（手入力）</label>
+<input id="manual" inputmode="decimal">
+</div>
+</div>
+</section>
+
+<section>
+<h2>故障・修理</h2>
+<label>故障</label>
+<select id="faultSelect"></select>
+<input id="fault" placeholder="自由入力">
+<label>修理（複数選択可）</label>
+<div id="repairs"></div>
+<input id="extra" placeholder="その他の修理">
+<label>正常性確認</label>
+<select id="check">
+<option></option>
+<option>お客様にて正常性確認済み</option>
+<option>正常性確認済み</option>
+<option>未確認</option>
+</select>
+<label>有償</label>
+<select id="paid">
+<option></option>
+<option>有</option>
+<option>無</option>
+</select>
+</section>
+
+<section>
+<h2>NTT希望日・備考</h2>
+<div id="dates"></div>
+<label>備考</label>
+<textarea id="notes"></textarea>
+</section>
+
+<section>
+<h2>完成メール</h2>
+<label>宛先（初回のみ登録）</label>
+<input id="to" type="email" placeholder="宛先メールアドレス">
+<label>CC（初回のみ登録）</label>
+<input id="cc" type="email" placeholder="CCメールアドレス">
+<label>件名</label>
+<input id="subject" readonly>
+<label>本文</label>
+<textarea id="body" readonly style="height:350px"></textarea>
+<button id="gmail" class="green">Gmailで作成</button>
+<button id="mail">メールアプリで作成</button>
+<div class="pair">
+<button id="copyBody">本文コピー</button>
+<button id="saveHistory">履歴に保存</button>
+</div>
+<button id="clearFields" class="red">入力内容を消去</button>
+</section>
+</div>
+
+<script>
+'use strict';
+
+const $=id=>document.getElementById(id);
+const v=id=>$(id).value.trim();
+const KEY='onsite_report_v20';
+const names=['キャビ直','キャビJJ','ローゼット','ONU'];
+
+const defaults={
+faults:[
+'マゲフリ不良','ONU不良','ONU不良疑義',
+'コネクタ不良','1次側起因','1次側受光値不良',
+'不安定事象','その他'
+],
+repairs:[
+'マゲフリ交換','マゲフリ予防交換','ONU交換',
+'両端コネクタ交換','コネクタ片側交換',
+'ローゼット交換','宅内線張替え'
+]
+};
+
+function fresh(){
+return {
+draft:{},
+history:[],
+settings:JSON.parse(JSON.stringify(defaults)),
+addresses:{to:'',cc:''}
+};
+}
+
+let state=fresh();
+
+try{
+const raw=localStorage.getItem(KEY);
+if(raw)state=JSON.parse(raw);
+}catch(e){
+$('error').textContent='保存データの読み込みに失敗しました';
+}
+
+state.draft=state.draft||{};
+state.history=Array.isArray(state.history)?state.history:[];
+state.settings=state.settings||fresh().settings;
+state.addresses=state.addresses||{to:'',cc:''};
+
+let currentId=state.draft._id||'';
+
+function showError(e){
+$('error').textContent=String(e);
+}
+
+window.addEventListener('error',e=>showError(e.message));
+
+names.forEach((name,i)=>{
+let html='<label>'+name+'</label><div class="pair">';
+for(let j=0;j<2;j++){
+let id='m'+i+j;
+html+='<div class="measure"><input id="'+id+'" inputmode="decimal" placeholder="未測定"><button data-lo="'+id+'">LO</button></div>';
+}
+$('measure').insertAdjacentHTML('beforeend',html+'</div>');
+});
+
+for(let i=1;i<=3;i++){
+$('dates').insertAdjacentHTML('beforeend',
+'<label>NTT希望日 '+i+'</label>'+
+'<div class="pair">'+
+'<input id="d'+i+'" inputmode="numeric" placeholder="1215">'+
+'<select id="t'+i+'"><option></option>'+
+'<option>終日フリー</option>'+
+'<option>AMフリー</option>'+
+'<option>PMフリー</option></select></div>'+
+'<button class="gray" data-clear="'+i+'">希望日を消去</button>');
+}
+
+function selectedRepairs(){
+return Array.from(
+document.querySelectorAll('[name=repair]:checked')
+).map(el=>el.value);
+}
+
+function renderChoices(selected=[]){
+let fault=v('fault');
+$('faultSelect').replaceChildren(new Option('',''));
+
+state.settings.faults.forEach(x=>{
+$('faultSelect').add(new Option(x,x));
+});
+
+$('faultSelect').value=fault;
+
+$('repairs').replaceChildren();
+
+const items=[...new Set([
+...state.settings.repairs,...selected
+])];
+
+items.forEach(x=>{
+let label=document.createElement('label');
+label.className='check';
+
+let input=document.createElement('input');
+input.type='checkbox';
+input.name='repair';
+input.value=x;
+input.checked=selected.includes(x);
+
+label.append(input,document.createTextNode(' '+x));
+$('repairs').append(label);
+});
+}
+
+function negative(s){
+if(!s||s==='-')return '';
+if(s.toUpperCase()==='LO')return 'LO';
+return '-'+s.replace(/^[-+]/,'');
+}
+
+function measure(i){
+let a=negative(v('m'+i+'0'));
+let b=negative(v('m'+i+'1'));
+return a&&b?a+'→'+b:a||b;
+}
+
+function format(id,sep){
+let s=v(id).replace(/[^0-9]/g,'').slice(0,4);
+$(id).value=s.length>2?s.slice(0,2)+sep+s.slice(2):s;
+}
+
+function update(){
+let a=negative(v('m30'));
+let b=negative(v('m31'));
+
+let loss=a&&b&&
+Number.isFinite(Number(a))&&
+Number.isFinite(Number(b))
+?Math.abs(Number(a)-Number(b)).toFixed(2):'';
+
+$('loss').value=loss;
+
+let repairs=selectedRepairs();
+if(v('extra'))repairs.push(v('extra'));
+
+$('subject').value=v('fc')
+?'［オンサイト]FC'+v('fc').replace(/^FC/i,'')
+:'';
+
+let lines=[
+'開始：'+v('start'),
+'終了：'+v('end'),
+'結果：'+v('result'),
+''
+];
+
+names.forEach((n,i)=>{
+lines.push(n+(i===3?' :':'：')+measure(i));
+});
+
+lines.push(
+'ロス：'+(loss||v('manual').replace(/^-/,'')),
+'',
+'故障：'+v('fault'),
+'修理：'+repairs.join('、'),
+'正常性確認：'+v('check'),
+'有償：'+v('paid'),
+''
+);
+
+['NTT1','NT12','NT13'].forEach((n,i)=>{
+lines.push(n+' :'+
+[v('d'+(i+1)),v('t'+(i+1))]
+.filter(Boolean).join(' '));
+});
+
+lines.push('','備考：'+v('notes'));
+
+$('body').value=lines.join('\n');
+}
+
+function fields(){
+return Array.from(
+$('reportFields').querySelectorAll('input,select,textarea')
+).filter(el=>el.id&&!el.readOnly);
+}
+
+function collect(){
+let data={
+_id:currentId,
+selectedRepairs:selectedRepairs()
+};
+
+fields().forEach(el=>{
+data[el.id]=el.value;
+});
+
+return data;
+}
+
+function restore(data){
+data=data||{};
+currentId=data._id||'';
+
+fields().forEach(el=>{
+if(el.id==='to'||el.id==='cc'){
+el.value=data[el.id]??state.addresses[el.id]??'';
+}else{
+el.value=data[el.id]??'';
+}
+});
+
+renderChoices(data.selectedRepairs||[]);
+update();
+}
+
+function persist(){
+try{
+state.draft=collect();
+state.addresses={to:v('to'),cc:v('cc')};
+localStorage.setItem(KEY,JSON.stringify(state));
+
+$('saveStatus').textContent=
+'保存済み：'+new Date().toLocaleTimeString('ja-JP');
+
+$('saveStatus').style.color='#167447';
+return true;
+
+}catch(e){
+$('saveStatus').textContent='保存に失敗しました';
+$('saveStatus').style.color='#ad4141';
+showError(e);
+return false;
+}
+}
+
+function changed(){
+update();
+persist();
+}
+
+function now(id){
+let d=new Date();
+$(id).value=
+String(d.getHours()).padStart(2,'0')+':'+
+String(d.getMinutes()).padStart(2,'0');
+changed();
+}
+
+$('nowStart').onclick=()=>now('start');
+$('nowEnd').onclick=()=>now('end');
+
+document.querySelectorAll('[data-lo]').forEach(btn=>{
+btn.onclick=()=>{
+$(btn.dataset.lo).value='LO';
+changed();
+};
+});
+
+document.querySelectorAll('[data-clear]').forEach(btn=>{
+btn.onclick=()=>{
+let i=btn.dataset.clear;
+$('d'+i).value='';
+$('t'+i).value='';
+changed();
+};
+});
+
+$('faultSelect').onchange=()=>{
+$('fault').value=v('faultSelect');
+changed();
+};
+
+$('reportFields').addEventListener('input',e=>{
+let id=e.target.id;
+if(id==='start'||id==='end')format(id,':');
+if(['d1','d2','d3'].includes(id))format(id,'/');
+changed();
+});
+
+$('reportFields').addEventListener('change',changed);
+
+$('reportFields').addEventListener('focusout',e=>{
+if(/^m[0-3][01]$/.test(e.target.id)){
+e.target.value=negative(e.target.value);
+changed();
+}
+});
+
+function archive(){
+if(!v('fc'))return false;
+update();
+
+if(!currentId){
+currentId=Date.now().toString()+
+Math.random().toString(36).slice(2,8);
+}
+
+let record={
+id:currentId,
+date:new Date().toLocaleString('ja-JP'),
+subject:v('subject'),
+body:v('body'),
+data:collect()
+};
+
+state.history=state.history.filter(x=>x.id!==currentId);
+state.history.unshift(record);
+return true;
+}
+
+$('saveHistory').onclick=()=>{
+if(!archive()){
+alert('案件番号を入力してください');
+return;
+}
+if(persist())alert('履歴に保存しました');
+};
+
+function button(text,action,style=''){
+let b=document.createElement('button');
+b.textContent=text;
+b.className=style;
+b.onclick=action;
+return b;
+}
+
+function renderHistory(){
+let list=$('historyList');
+list.replaceChildren();
+let q=v('search').toLowerCase();
+
+let items=state.history.filter(x=>
+(x.subject+' '+x.body+' '+x.date)
+.toLowerCase().includes(q));
+
+if(!items.length){
+list.textContent='該当する履歴はありません';
+return;
+}
+
+items.forEach(item=>{
+let div=document.createElement('div');
+div.className='item';
+
+let title=document.createElement('strong');
+title.textContent=item.subject;
+
+let date=document.createElement('p');
+date.textContent=item.date;
+
+let row=document.createElement('div');
+row.className='pair';
+
+row.append(
+button('呼び出す',()=>{
+if(!confirm('現在の入力を履歴の内容に置き換えますか？'))return;
+restore(item.data);
+currentId=item.id;
+persist();
+$('historyPanel').classList.add('hidden');
+window.scrollTo(0,0);
+}),
+button('削除',()=>{
+if(!confirm('この履歴を削除しますか？'))return;
+state.history=state.history.filter(x=>x.id!==item.id);
+if(currentId===item.id)currentId='';
+persist();
+renderHistory();
+},'red')
+);
+
+div.append(title,date,row);
+list.append(div);
+});
+}
+
+function openPanel(id){
+['historyPanel','settingsPanel','backupPanel'].forEach(x=>{
+$(x).classList.toggle('hidden',x!==id);
+});
+window.scrollTo(0,0);
+}
+
+$('historyButton').onclick=()=>{
+renderHistory();
+openPanel('historyPanel');
+};
+
+$('search').oninput=renderHistory;
+
+document.querySelectorAll('[data-close]').forEach(btn=>{
+btn.onclick=()=>$(btn.dataset.close).classList.add('hidden');
+});
+
+$('newCase').onclick=()=>{
+if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'))return;
+
+if(v('fc')){
+archive();
+}else{
+if(!confirm('案件番号がありません。入力内容を破棄しますか？'))return;
+}
+
+state.addresses={to:v('to'),cc:v('cc')};
+restore({});
+persist();
+window.scrollTo(0,0);
+};
+
+$('clearFields').onclick=()=>{
+if(!confirm('現在の入力内容を消去しますか？'))return;
+state.addresses={to:v('to'),cc:v('cc')};
+restore({});
+persist();
+};
+
+function renderSettings(){
+renderSettingList('faults','faultSettings');
+renderSettingList('repairs','repairSettings');
+}
+
+function renderSettingList(type,id){
+let container=$(id);
+container.replaceChildren();
+
+state.settings[type].forEach((item,i)=>{
+let row=document.createElement('div');
+row.className='item';
+
+let title=document.createElement('div');
+title.textContent=item;
+
+let controls=document.createElement('div');
+controls.className='controls';
+
+controls.append(
+button('↑',()=>move(type,i,-1)),
+button('↓',()=>move(type,i,1)),
+button('編集',()=>{
+let value=prompt('項目名を編集',item);
+if(value===null)return;
+value=value.trim();
+if(!value)return;
+if(state.settings[type].some((x,j)=>x===value&&j!==i)){
+alert('同じ項目があります');
+return;
+}
+state.settings[type][i]=value;
+refreshSettings();
+}),
+button('削除',()=>{
+if(!confirm('この項目を削除しますか？'))return;
+state.settings[type].splice(i,1);
+refreshSettings();
+},'red')
+);
+
+row.append(title,controls);
+container.append(row);
+});
+}
+
+function move(type,i,direction){
+let arr=state.settings[type];
+let j=i+direction;
+if(j<0||j>=arr.length)return;
+[arr[i],arr[j]]=[arr[j],arr[i]];
+refreshSettings();
+}
+
+function refreshSettings(){
+let selected=selectedRepairs();
+renderChoices(selected);
+renderSettings();
+changed();
+}
+
+function addItem(type,id){
+let value=v(id);
+if(!value)return;
+if(state.settings[type].includes(value)){
+alert('同じ項目が登録されています');
+return;
+}
+state.settings[type].push(value);
+$(id).value='';
+refreshSettings();
+}
+
+$('addFaultButton').onclick=()=>addItem('faults','addFault');
+$('addRepairButton').onclick=()=>addItem('repairs','addRepair');
+
+$('settingsButton').onclick=()=>{
+renderSettings();
+openPanel('settingsPanel');
+};
+
+$('defaultSettings').onclick=()=>{
+if(!confirm('故障・修理項目を初期設定に戻しますか？'))return;
+state.settings=JSON.parse(JSON.stringify(defaults));
+refreshSettings();
+};
+
+$('backupButton').onclick=()=>openPanel('backupPanel');
+
+$('exportButton').onclick=()=>{
+if(!persist())return;
+
+let blob=new Blob(
+[JSON.stringify(state,null,2)],
+{type:'application/json'}
+);
+
+let url=URL.createObjectURL(blob);
+let a=document.createElement('a');
+a.href=url;
+a.download='onsite-backup-'+new Date().toISOString().slice(0,10)+'.json';
+document.body.append(a);
+a.click();
+a.remove();
+setTimeout(()=>URL.revokeObjectURL(url),3000);
+};
+
+$('importFile').onchange=async e=>{
+let file=e.target.files[0];
+if(!file)return;
+
+try{
+let data=JSON.parse(await file.text());
+
+if(!data.draft||!Array.isArray(data.history)||
+!data.settings||
+!Array.isArray(data.settings.faults)||
+!Array.isArray(data.settings.repairs)){
+throw new Error('バックアップ形式が正しくありません');
+}
+
+if(!confirm('現在のデータをバックアップの内容に置き換えますか？'))return;
+
+state=data;
+state.addresses=state.addresses||{to:'',cc:''};
+
+restore(state.draft);
+persist();
+alert('復元しました');
+
+}catch(err){
+showError(err);
+}finally{
+e.target.value='';
+}
+};
+
+$('copyBody').onclick=async()=>{
+update();
+try{
+await navigator.clipboard.writeText(v('body'));
+alert('本文をコピーしました');
+}catch(e){
+$('body').focus();
+$('body').select();
+alert('本文を選択しました。手動でコピーしてください');
+}
+};
+
+function openMail(gmail){
+if(!v('to')){
+alert('宛先メールアドレスを入力してください');
+$('to').focus();
+return;
+}
+
+update();
+archive();
+if(!persist())return;
+
+const e=encodeURIComponent;
+
+let query='cc='+e(v('cc'))+
+'&subject='+e(v('subject'))+
+'&body='+e(v('body'));
+
+let isiOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+
+if(gmail&&isiOS){
+location.href='googlegmail:///co?to='+e(v('to'))+'&'+query;
+}else if(gmail&&/Android/i.test(navigator.userAgent)){
+location.href='intent://send?to='+e(v('to'))+'&'+query+
+'#Intent;scheme=mailto;package=com.google.android.gm;end';
+}else{
+location.href='mailto:'+e(v('to'))+'?'+query;
+}
+}
+
+$('gmail').onclick=()=>openMail(true);
+$('mail').onclick=()=>openMail(false);
+
+window.addEventListener('pagehide',persist);
+
+restore(state.draft);
+persist();
+</script>
+</body>
+</html>
