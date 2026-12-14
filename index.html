@@ -5,10 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#30558b">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
 <title>オンサイト報告</title>
 <style>
 *{box-sizing:border-box}
-body{font:16px system-ui;background:#edf2f7;color:#172b40;margin:0;padding:12px;max-width:800px;margin:auto}
+body{font:16px system-ui;background:#edf2f7;color:#172b40;margin:auto;padding:12px;max-width:800px}
 h1{font-size:25px;margin:12px 0 4px}
 h2{font-size:18px;margin:0 0 10px}
 section{background:white;padding:14px;border-radius:12px;margin-bottom:12px}
@@ -16,8 +18,8 @@ label{display:block;font-size:14px;font-weight:600;margin:9px 0 5px}
 input,select,textarea,button{font:inherit;width:100%;padding:10px;border:1px solid #bac7d5;border-radius:8px;min-height:44px}
 input,textarea{background:white;color:#172b40}
 button{background:#30558b;color:white;border:0;margin-top:5px;cursor:pointer}
-.pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.measure{display:flex;gap:4px}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.measure,.controls{display:flex;gap:4px}
 .measure input{min-width:0}
 .measure button{width:44px;margin:0;flex-shrink:0}
 textarea{min-height:85px}
@@ -32,14 +34,14 @@ small{color:#64748b}
 #saveStatus{font-size:13px;color:#167447}
 #error{color:#ad4141;overflow-wrap:anywhere}
 input[readonly],textarea[readonly]{background:#f5f7fa}
-.controls{display:flex;gap:5px}
 .controls button{font-size:14px;padding:6px}
 </style>
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.0 ／ Webアプリ版</small>
+<small>Ver.2.1 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
+<small id="offline"></small>
 <p id="error"></p>
 
 <div class="pair" style="margin-bottom:12px">
@@ -72,7 +74,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 
 <section id="backupPanel" class="hidden">
 <h2>バックアップ・復元</h2>
-<p>履歴・下書き・設定をファイルに保存できます。</p>
+<p>履歴・下書き・設定をファイルに保存できます。暗号化されていないため、取り扱いに注意してください。</p>
 <button id="exportButton">バックアップを保存</button>
 <label>バックアップから復元</label>
 <input type="file" id="importFile" accept=".json,application/json">
@@ -84,7 +86,6 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <h2>案件情報</h2>
 <label>案件番号（FC省略可）</label>
 <input id="fc" inputmode="numeric">
-
 <div class="pair">
 <div>
 <label>開始</label>
@@ -97,7 +98,6 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <button id="nowEnd">現在時刻</button>
 </div>
 </div>
-
 <label>結果</label>
 <select id="result">
 <option></option>
@@ -195,30 +195,18 @@ repairs:[
 ]
 };
 
-function fresh(){
-return {
+const clone=x=>JSON.parse(JSON.stringify(x));
+
+const fresh=()=>({
 draft:{},
 history:[],
-settings:JSON.parse(JSON.stringify(defaults)),
+settings:clone(defaults),
 addresses:{to:'',cc:''}
-};
-}
+});
 
 let state=fresh();
-
-try{
-const raw=localStorage.getItem(KEY);
-if(raw)state=JSON.parse(raw);
-}catch(e){
-$('error').textContent='保存データの読み込みに失敗しました';
-}
-
-state.draft=state.draft||{};
-state.history=Array.isArray(state.history)?state.history:[];
-state.settings=state.settings||fresh().settings;
-state.addresses=state.addresses||{to:'',cc:''};
-
-let currentId=state.draft._id||'';
+let blocked=false;
+let currentId='';
 
 function showError(e){
 $('error').textContent=String(e);
@@ -226,13 +214,16 @@ $('error').textContent=String(e);
 
 window.addEventListener('error',e=>showError(e.message));
 
-names.forEach((name,i)=>{
-let html='<label>'+name+'</label><div class="pair">';
-for(let j=0;j<2;j++){
-let id='m'+i+j;
-html+='<div class="measure"><input id="'+id+'" inputmode="decimal" placeholder="未測定"><button data-lo="'+id+'">LO</button></div>';
-}
-$('measure').insertAdjacentHTML('beforeend',html+'</div>');
+names.forEach((n,i)=>{
+$('measure').insertAdjacentHTML(
+'beforeend',
+'<label>'+n+'</label><div class="pair">'+
+[0,1].map(j=>
+'<div class="measure"><input id="m'+i+j+
+'" inputmode="decimal" placeholder="未測定">'+
+'<button data-lo="m'+i+j+'">LO</button></div>'
+).join('')+'</div>'
+);
 });
 
 for(let i=1;i<=3;i++){
@@ -247,40 +238,35 @@ $('dates').insertAdjacentHTML('beforeend',
 '<button class="gray" data-clear="'+i+'">希望日を消去</button>');
 }
 
-function selectedRepairs(){
-return Array.from(
+const fields=()=>Array.from(
+$('reportFields').querySelectorAll('input,select,textarea')
+).filter(x=>x.id&&!x.readOnly);
+
+const selectedRepairs=()=>Array.from(
 document.querySelectorAll('[name=repair]:checked')
-).map(el=>el.value);
-}
+).map(x=>x.value);
 
 function renderChoices(selected=[]){
-let fault=v('fault');
 $('faultSelect').replaceChildren(new Option('',''));
 
-state.settings.faults.forEach(x=>{
-$('faultSelect').add(new Option(x,x));
-});
+state.settings.faults.forEach(x=>
+$('faultSelect').add(new Option(x,x)));
 
-$('faultSelect').value=fault;
-
+$('faultSelect').value=v('fault');
 $('repairs').replaceChildren();
 
-const items=[...new Set([
+[...new Set([
 ...state.settings.repairs,...selected
-])];
-
-items.forEach(x=>{
-let label=document.createElement('label');
-label.className='check';
-
-let input=document.createElement('input');
-input.type='checkbox';
-input.name='repair';
-input.value=x;
-input.checked=selected.includes(x);
-
-label.append(input,document.createTextNode(' '+x));
-$('repairs').append(label);
+])].forEach(x=>{
+let l=document.createElement('label');
+let i=document.createElement('input');
+l.className='check';
+i.type='checkbox';
+i.name='repair';
+i.value=x;
+i.checked=selected.includes(x);
+l.append(i,document.createTextNode(' '+x));
+$('repairs').append(l);
 });
 }
 
@@ -312,8 +298,8 @@ Number.isFinite(Number(b))
 
 $('loss').value=loss;
 
-let repairs=selectedRepairs();
-if(v('extra'))repairs.push(v('extra'));
+let r=selectedRepairs();
+if(v('extra'))r.push(v('extra'));
 
 $('subject').value=v('fc')
 ?'［オンサイト]FC'+v('fc').replace(/^FC/i,'')
@@ -326,15 +312,14 @@ let lines=[
 ''
 ];
 
-names.forEach((n,i)=>{
-lines.push(n+(i===3?' :':'：')+measure(i));
-});
+names.forEach((n,i)=>
+lines.push(n+(i===3?' :':'：')+measure(i)));
 
 lines.push(
-'ロス：'+(loss||v('manual').replace(/^-/,'')),
+'ロス：'+(loss||v('manual').replace(/^-/ ,'')),
 '',
 '故障：'+v('fault'),
-'修理：'+repairs.join('、'),
+'修理：'+r.join('、'),
 '正常性確認：'+v('check'),
 '有償：'+v('paid'),
 ''
@@ -347,49 +332,43 @@ lines.push(n+' :'+
 });
 
 lines.push('','備考：'+v('notes'));
-
 $('body').value=lines.join('\n');
 }
 
-function fields(){
-return Array.from(
-$('reportFields').querySelectorAll('input,select,textarea')
-).filter(el=>el.id&&!el.readOnly);
-}
-
 function collect(){
-let data={
+let d={
 _id:currentId,
 selectedRepairs:selectedRepairs()
 };
 
-fields().forEach(el=>{
-data[el.id]=el.value;
-});
-
-return data;
+fields().forEach(x=>d[x.id]=x.value);
+return d;
 }
 
-function restore(data){
-data=data||{};
-currentId=data._id||'';
+function restore(d={}){
+currentId=d._id||'';
 
-fields().forEach(el=>{
-if(el.id==='to'||el.id==='cc'){
-el.value=data[el.id]??state.addresses[el.id]??'';
-}else{
-el.value=data[el.id]??'';
-}
+fields().forEach(x=>{
+x.value=d[x.id]??(
+['to','cc'].includes(x.id)
+?state.addresses[x.id]??''
+:''
+);
 });
 
-renderChoices(data.selectedRepairs||[]);
+renderChoices(d.selectedRepairs||[]);
 update();
 }
 
 function persist(){
 try{
+if(blocked){
+throw Error('保存データを保護中です。正常なバックアップを復元してください。');
+}
+
 state.draft=collect();
 state.addresses={to:v('to'),cc:v('cc')};
+
 localStorage.setItem(KEY,JSON.stringify(state));
 
 $('saveStatus').textContent=
@@ -413,27 +392,28 @@ persist();
 
 function now(id){
 let d=new Date();
+
 $(id).value=
 String(d.getHours()).padStart(2,'0')+':'+
 String(d.getMinutes()).padStart(2,'0');
+
 changed();
 }
 
 $('nowStart').onclick=()=>now('start');
 $('nowEnd').onclick=()=>now('end');
 
-document.querySelectorAll('[data-lo]').forEach(btn=>{
-btn.onclick=()=>{
-$(btn.dataset.lo).value='LO';
+document.querySelectorAll('[data-lo]').forEach(b=>{
+b.onclick=()=>{
+$(b.dataset.lo).value='LO';
 changed();
 };
 });
 
-document.querySelectorAll('[data-clear]').forEach(btn=>{
-btn.onclick=()=>{
-let i=btn.dataset.clear;
-$('d'+i).value='';
-$('t'+i).value='';
+document.querySelectorAll('[data-clear]').forEach(b=>{
+b.onclick=()=>{
+$('d'+b.dataset.clear).value='';
+$('t'+b.dataset.clear).value='';
 changed();
 };
 });
@@ -445,7 +425,7 @@ changed();
 
 $('reportFields').addEventListener('input',e=>{
 let id=e.target.id;
-if(id==='start'||id==='end')format(id,':');
+if(['start','end'].includes(id))format(id,':');
 if(['d1','d2','d3'].includes(id))format(id,'/');
 changed();
 });
@@ -461,6 +441,7 @@ changed();
 
 function archive(){
 if(!v('fc'))return false;
+
 update();
 
 if(!currentId){
@@ -468,7 +449,7 @@ currentId=Date.now().toString()+
 Math.random().toString(36).slice(2,8);
 }
 
-let record={
+let r={
 id:currentId,
 date:new Date().toLocaleString('ja-JP'),
 subject:v('subject'),
@@ -477,29 +458,47 @@ data:collect()
 };
 
 state.history=state.history.filter(x=>x.id!==currentId);
-state.history.unshift(record);
+state.history.unshift(r);
+
 return true;
 }
 
-$('saveHistory').onclick=()=>{
-if(!archive()){
-alert('案件番号を入力してください');
-return;
+function transaction(fn){
+let old=clone(state);
+let draft=collect();
+
+fn();
+
+if(persist())return true;
+
+state=old;
+restore(draft);
+
+return false;
 }
-if(persist())alert('履歴に保存しました');
+
+$('saveHistory').onclick=()=>{
+if(!v('fc')){
+return alert('案件番号を入力してください');
+}
+
+if(transaction(archive)){
+alert('履歴に保存しました');
+}
 };
 
-function button(text,action,style=''){
+function button(t,f,c=''){
 let b=document.createElement('button');
-b.textContent=text;
-b.className=style;
-b.onclick=action;
+b.textContent=t;
+b.onclick=f;
+b.className=c;
 return b;
 }
 
 function renderHistory(){
-let list=$('historyList');
-list.replaceChildren();
+let l=$('historyList');
+l.replaceChildren();
+
 let q=v('search').toLowerCase();
 
 let items=state.history.filter(x=>
@@ -507,43 +506,46 @@ let items=state.history.filter(x=>
 .toLowerCase().includes(q));
 
 if(!items.length){
-list.textContent='該当する履歴はありません';
-return;
+l.textContent='該当する履歴はありません';
 }
 
-items.forEach(item=>{
-let div=document.createElement('div');
-div.className='item';
+items.forEach(x=>{
+let d=document.createElement('div');
+let t=document.createElement('strong');
+let p=document.createElement('p');
+let r=document.createElement('div');
 
-let title=document.createElement('strong');
-title.textContent=item.subject;
+d.className='item';
+r.className='pair';
+t.textContent=x.subject;
+p.textContent=x.date;
 
-let date=document.createElement('p');
-date.textContent=item.date;
-
-let row=document.createElement('div');
-row.className='pair';
-
-row.append(
+r.append(
 button('呼び出す',()=>{
 if(!confirm('現在の入力を履歴の内容に置き換えますか？'))return;
-restore(item.data);
-currentId=item.id;
-persist();
+
+if(transaction(()=>{
+restore(x.data);
+currentId=x.id;
+})){
 $('historyPanel').classList.add('hidden');
-window.scrollTo(0,0);
+scrollTo(0,0);
+}
 }),
 button('削除',()=>{
 if(!confirm('この履歴を削除しますか？'))return;
-state.history=state.history.filter(x=>x.id!==item.id);
-if(currentId===item.id)currentId='';
-persist();
+
+transaction(()=>{
+state.history=state.history.filter(y=>y.id!==x.id);
+if(currentId===x.id)currentId='';
+});
+
 renderHistory();
 },'red')
 );
 
-div.append(title,date,row);
-list.append(div);
+d.append(t,p,r);
+l.append(d);
 });
 }
 
@@ -551,7 +553,7 @@ function openPanel(id){
 ['historyPanel','settingsPanel','backupPanel'].forEach(x=>{
 $(x).classList.toggle('hidden',x!==id);
 });
-window.scrollTo(0,0);
+scrollTo(0,0);
 }
 
 $('historyButton').onclick=()=>{
@@ -561,107 +563,115 @@ openPanel('historyPanel');
 
 $('search').oninput=renderHistory;
 
-document.querySelectorAll('[data-close]').forEach(btn=>{
-btn.onclick=()=>$(btn.dataset.close).classList.add('hidden');
+document.querySelectorAll('[data-close]').forEach(b=>{
+b.onclick=()=>$(b.dataset.close).classList.add('hidden');
 });
+
+function reset(){
+state.addresses={to:v('to'),cc:v('cc')};
+restore({});
+}
 
 $('newCase').onclick=()=>{
 if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'))return;
 
-if(v('fc')){
-archive();
-}else{
-if(!confirm('案件番号がありません。入力内容を破棄しますか？'))return;
-}
+if(!v('fc')&&
+!confirm('案件番号がありません。入力内容を破棄しますか？'))return;
 
-state.addresses={to:v('to'),cc:v('cc')};
-restore({});
-persist();
-window.scrollTo(0,0);
+if(transaction(()=>{
+archive();
+reset();
+})){
+scrollTo(0,0);
+}
 };
 
 $('clearFields').onclick=()=>{
-if(!confirm('現在の入力内容を消去しますか？'))return;
-state.addresses={to:v('to'),cc:v('cc')};
-restore({});
-persist();
+if(confirm('現在の入力内容を消去しますか？')){
+transaction(reset);
+}
 };
 
 function renderSettings(){
-renderSettingList('faults','faultSettings');
-renderSettingList('repairs','repairSettings');
-}
+[
+['faults','faultSettings'],
+['repairs','repairSettings']
+].forEach(([type,id])=>{
 
-function renderSettingList(type,id){
-let container=$(id);
-container.replaceChildren();
+let c=$(id);
+c.replaceChildren();
 
 state.settings[type].forEach((item,i)=>{
-let row=document.createElement('div');
-row.className='item';
 
-let title=document.createElement('div');
-title.textContent=item;
+let r=document.createElement('div');
+let t=document.createElement('div');
+let b=document.createElement('div');
 
-let controls=document.createElement('div');
-controls.className='controls';
+r.className='item';
+b.className='controls';
+t.textContent=item;
 
-controls.append(
-button('↑',()=>move(type,i,-1)),
-button('↓',()=>move(type,i,1)),
-button('編集',()=>{
-let value=prompt('項目名を編集',item);
-if(value===null)return;
-value=value.trim();
-if(!value)return;
-if(state.settings[type].some((x,j)=>x===value&&j!==i)){
-alert('同じ項目があります');
-return;
+let move=j=>{
+let a=state.settings[type];
+
+if(j>=0&&j<a.length){
+[a[i],a[j]]=[a[j],a[i]];
+refresh();
 }
-state.settings[type][i]=value;
-refreshSettings();
+};
+
+b.append(
+button('↑',()=>move(i-1)),
+button('↓',()=>move(i+1)),
+button('編集',()=>{
+let s=prompt('項目名を編集',item);
+
+if(s===null||!s.trim())return;
+
+s=s.trim();
+
+if(state.settings[type].some((x,j)=>x===s&&j!==i)){
+return alert('同じ項目があります');
+}
+
+state.settings[type][i]=s;
+refresh();
 }),
 button('削除',()=>{
-if(!confirm('この項目を削除しますか？'))return;
+if(confirm('この項目を削除しますか？')){
 state.settings[type].splice(i,1);
-refreshSettings();
+refresh();
+}
 },'red')
 );
 
-row.append(title,controls);
-container.append(row);
+r.append(t,b);
+c.append(r);
+});
 });
 }
 
-function move(type,i,direction){
-let arr=state.settings[type];
-let j=i+direction;
-if(j<0||j>=arr.length)return;
-[arr[i],arr[j]]=[arr[j],arr[i]];
-refreshSettings();
-}
-
-function refreshSettings(){
-let selected=selectedRepairs();
-renderChoices(selected);
+function refresh(){
+renderChoices(selectedRepairs());
 renderSettings();
 changed();
 }
 
-function addItem(type,id){
-let value=v(id);
-if(!value)return;
-if(state.settings[type].includes(value)){
-alert('同じ項目が登録されています');
-return;
-}
-state.settings[type].push(value);
-$(id).value='';
-refreshSettings();
+function add(type,id){
+let s=v(id);
+if(!s)return;
+
+if(state.settings[type].includes(s)){
+return alert('同じ項目が登録されています');
 }
 
-$('addFaultButton').onclick=()=>addItem('faults','addFault');
-$('addRepairButton').onclick=()=>addItem('repairs','addRepair');
+state.settings[type].push(s);
+$(id).value='';
+refresh();
+}
+
+$('addFaultButton').onclick=()=>add('faults','addFault');
+$('addRepairButton').onclick=()=>add('repairs','addRepair');
 
 $('settingsButton').onclick=()=>{
 renderSettings();
@@ -669,56 +679,102 @@ openPanel('settingsPanel');
 };
 
 $('defaultSettings').onclick=()=>{
-if(!confirm('故障・修理項目を初期設定に戻しますか？'))return;
-state.settings=JSON.parse(JSON.stringify(defaults));
-refreshSettings();
+if(confirm('故障・修理項目を初期設定に戻しますか？')){
+state.settings=clone(defaults);
+refresh();
+}
 };
+
+const obj=x=>x!==null&&typeof x==='object'&&!Array.isArray(x);
+const str=x=>typeof x==='string';
+const strings=x=>Array.isArray(x)&&x.every(str);
+const own=(x,k)=>Object.prototype.hasOwnProperty.call(x,k);
+
+function validDraft(d){
+return obj(d)&&
+fields().every(x=>!own(d,x.id)||str(d[x.id]))&&
+(!own(d,'_id')||str(d._id))&&
+(!own(d,'selectedRepairs')||strings(d.selectedRepairs));
+}
+
+function validate(s){
+if(
+!obj(s)||
+!validDraft(s.draft)||
+!Array.isArray(s.history)||
+!s.history.every(x=>
+obj(x)&&
+['id','date','subject','body'].every(k=>str(x[k]))&&
+validDraft(x.data)
+)||
+!obj(s.settings)||
+!strings(s.settings.faults)||
+!strings(s.settings.repairs)||
+!obj(s.addresses)||
+!str(s.addresses.to)||
+!str(s.addresses.cc)
+){
+throw Error('バックアップ形式が正しくありません');
+}
+
+return s;
+}
 
 $('backupButton').onclick=()=>openPanel('backupPanel');
 
 $('exportButton').onclick=()=>{
 if(!persist())return;
 
-let blob=new Blob(
+let url=URL.createObjectURL(
+new Blob(
 [JSON.stringify(state,null,2)],
 {type:'application/json'}
+)
 );
 
-let url=URL.createObjectURL(blob);
 let a=document.createElement('a');
 a.href=url;
-a.download='onsite-backup-'+new Date().toISOString().slice(0,10)+'.json';
+a.download='onsite-backup-'+
+new Date().toISOString().slice(0,10)+'.json';
+
 document.body.append(a);
 a.click();
 a.remove();
+
 setTimeout(()=>URL.revokeObjectURL(url),3000);
 };
 
 $('importFile').onchange=async e=>{
-let file=e.target.files[0];
-if(!file)return;
-
 try{
-let data=JSON.parse(await file.text());
+let f=e.target.files[0];
+if(!f)return;
 
-if(!data.draft||!Array.isArray(data.history)||
-!data.settings||
-!Array.isArray(data.settings.faults)||
-!Array.isArray(data.settings.repairs)){
-throw new Error('バックアップ形式が正しくありません');
-}
+let s=validate(JSON.parse(await f.text()));
 
 if(!confirm('現在のデータをバックアップの内容に置き換えますか？'))return;
 
-state=data;
-state.addresses=state.addresses||{to:'',cc:''};
+let old=state;
+let d=collect();
+let was=blocked;
 
-restore(state.draft);
-persist();
+state=s;
+blocked=false;
+
+restore(s.draft);
+
+if(!persist()){
+state=old;
+blocked=was;
+restore(d);
+return;
+}
+
 alert('復元しました');
 
 }catch(err){
 showError(err);
+alert(String(err));
+
 }finally{
 e.target.value='';
 }
@@ -726,9 +782,11 @@ e.target.value='';
 
 $('copyBody').onclick=async()=>{
 update();
+
 try{
 await navigator.clipboard.writeText(v('body'));
 alert('本文をコピーしました');
+
 }catch(e){
 $('body').focus();
 $('body').select();
@@ -736,42 +794,133 @@ alert('本文を選択しました。手動でコピーしてください');
 }
 };
 
-function openMail(gmail){
-if(!v('to')){
-alert('宛先メールアドレスを入力してください');
-$('to').focus();
-return;
+function checkMail(){
+
+function fail(id,msg){
+alert(msg);
+$(id).focus();
+return false;
 }
 
+if(!/^(FC)?\d+$/i.test(v('fc'))){
+return fail('fc','案件番号を数字で入力してください');
+}
+
+for(let id of ['to','cc']){
+if((id==='to'||v(id))&&
+(!v(id)||!$(id).checkValidity())){
+return fail(id,'メールアドレスを確認してください');
+}
+}
+
+for(let id of ['start','end']){
+if(v(id)&&
+!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v(id))){
+return fail(id,'時刻を4桁で入力してください');
+}
+}
+
+for(let i=1;i<=3;i++){
+let id='d'+i;
+let s=v(id);
+
+if(s){
+let m=/^(\d{2})\/(\d{2})$/.exec(s);
+
+if(!m||
++m[1]<1||
++m[1]>12||
++m[2]<1||
++m[2]>new Date(2000,+m[1],0).getDate()){
+return fail(id,'希望日を月日4桁で入力してください');
+}
+}
+}
+
+for(let i=0;i<4;i++){
+for(let j=0;j<2;j++){
+
+let id='m'+i+j;
+let s=v(id);
+
+if(s&&!/^(?:LO|[-+]?\d+(?:\.\d+)?)$/i.test(s)){
+return fail(id,'受光値を数値またはLOで入力してください');
+}
+}
+}
+
+if(v('manual')&&
+!/^-?\d+(?:\.\d+)?$/.test(v('manual'))){
+return fail('manual','ロスを数値で入力してください');
+}
+
+return true;
+}
+
+function openMail(g){
+
+if(!checkMail())return;
+
 update();
-archive();
-if(!persist())return;
 
-const e=encodeURIComponent;
+if(!transaction(archive))return;
 
-let query='cc='+e(v('cc'))+
+let e=encodeURIComponent;
+
+let q='cc='+e(v('cc'))+
 '&subject='+e(v('subject'))+
 '&body='+e(v('body'));
 
-let isiOS=/iPhone|iPad|iPod/.test(navigator.userAgent);
+if(g&&/iPhone|iPad|iPod/.test(navigator.userAgent)){
 
-if(gmail&&isiOS){
-location.href='googlegmail:///co?to='+e(v('to'))+'&'+query;
-}else if(gmail&&/Android/i.test(navigator.userAgent)){
-location.href='intent://send?to='+e(v('to'))+'&'+query+
+location.href='googlegmail:///co?to='+e(v('to'))+'&'+q;
+
+}else if(g&&/Android/i.test(navigator.userAgent)){
+
+location.href='intent://send?to='+e(v('to'))+'&'+q+
 '#Intent;scheme=mailto;package=com.google.android.gm;end';
+
 }else{
-location.href='mailto:'+e(v('to'))+'?'+query;
+
+location.href='mailto:'+e(v('to'))+'?'+q;
+
 }
 }
 
 $('gmail').onclick=()=>openMail(true);
 $('mail').onclick=()=>openMail(false);
 
-window.addEventListener('pagehide',persist);
+try{
+let raw=localStorage.getItem(KEY);
+
+if(raw){
+state=validate(JSON.parse(raw));
+}
+
+}catch(e){
+blocked=true;
+showError('既存データの読み込みに失敗しました。上書きを停止しました。'+e);
+}
 
 restore(state.draft);
 persist();
+
+window.addEventListener('pagehide',persist);
+
+if('serviceWorker' in navigator){
+
+navigator.serviceWorker.register('./sw.js')
+.then(()=>navigator.serviceWorker.ready)
+.then(()=>{
+$('offline').textContent='圏外起動の準備済み（実機確認推奨）';
+})
+.catch(()=>{
+$('offline').textContent='圏外起動の準備に失敗しました';
+});
+
+}else{
+$('offline').textContent='この環境では圏外起動に対応していません';
+}
 </script>
 </body>
 </html>
