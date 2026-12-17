@@ -1,4 +1,4 @@
-const CACHE = 'onsite-report-v21';
+const CACHE = 'onsite-report-v221';
 const HOME = new URL('./index.html', self.location.href).href;
 
 self.addEventListener('install', event => {

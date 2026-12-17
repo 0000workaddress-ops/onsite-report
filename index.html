@@ -22,6 +22,9 @@ button{background:#30558b;color:white;border:0;margin-top:5px;cursor:pointer}
 .measure,.controls{display:flex;gap:4px}
 .measure input{min-width:0}
 .measure button{width:44px;margin:0;flex-shrink:0}
+.work-date{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:6px}
+.work-date input{min-width:0}
+.work-date button{margin:0;padding-inline:8px;white-space:nowrap}
 textarea{min-height:85px}
 input[type=checkbox]{width:22px;height:22px;min-height:22px;vertical-align:middle}
 .check{font-weight:400;padding:4px}
@@ -39,7 +42,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.1 ／ Webアプリ版</small>
+<small>Ver.2.2.1 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -86,6 +89,13 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <h2>案件情報</h2>
 <label>案件番号（FC省略可）</label>
 <input id="fc" inputmode="numeric">
+<label for="workDate">作業日（任意）</label>
+<div class="work-date">
+<input id="workDate" type="date" aria-describedby="workDateHelp">
+<button id="todayWorkDate" type="button">今日</button>
+<button id="clearWorkDate" class="gray" type="button" aria-label="作業日を消す">消す</button>
+</div>
+<small id="workDateHelp">入力したときだけメール本文の先頭に入ります。</small>
 <div class="pair">
 <div>
 <label>開始</label>
@@ -312,6 +322,8 @@ let lines=[
 ''
 ];
 
+if(v('workDate'))lines.unshift('作業日：'+v('workDate').replaceAll('-','/'));
+
 names.forEach((n,i)=>
 lines.push(n+(i===3?' :':'：')+measure(i)));
 
@@ -399,6 +411,18 @@ String(d.getMinutes()).padStart(2,'0');
 
 changed();
 }
+
+$('todayWorkDate').onclick=()=>{
+let d=new Date();
+let pad=n=>String(n).padStart(2,'0');
+$('workDate').value=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+changed();
+};
+
+$('clearWorkDate').onclick=()=>{
+$('workDate').value='';
+changed();
+};
 
 $('nowStart').onclick=()=>now('start');
 $('nowEnd').onclick=()=>now('end');
