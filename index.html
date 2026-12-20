@@ -39,11 +39,16 @@ small{color:#64748b}
 input[readonly],textarea[readonly]{background:#f5f7fa}
 #opticalLossHelp{display:block;margin-top:6px}
 .controls button{font-size:14px;padding:6px}
+#reportWarning{box-sizing:border-box;width:min(440px,calc(100% - 24px));max-height:85vh;overflow:auto;border:1px solid #bac7d5;border-radius:12px;padding:18px;color:#172b40}
+#reportWarning::backdrop{background:#172b4099}
+#reportWarning li{margin-bottom:5px}
+#reportWarning .warn-continue{background:#93430e}
+[data-report-missing]{outline:2px solid #ad4141;outline-offset:1px}
 </style>
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.2.2 ／ Webアプリ版</small>
+<small>Ver.2.2.3 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -195,7 +200,15 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <button id="clearFields" class="red">入力内容を消去</button>
 </section>
 </div>
-
+<dialog id="reportWarning" aria-labelledby="reportWarningTitle" aria-describedby="reportWarningText">
+<h2 id="reportWarningTitle">未入力の項目があります</h2>
+<p id="reportWarningText">このまま続けますか？</p>
+<ul id="reportWarningItems"></ul>
+<div class="pair">
+<button type="button" class="gray" id="reportWarningBack" autofocus>入力に戻る</button>
+<button type="button" class="warn-continue" id="reportWarningContinue">未入力のまま続ける</button>
+</div>
+</dialog>
 <script>
 'use strict';
 
@@ -938,6 +951,72 @@ location.href='mailto:'+e(v('to'))+'?'+q;
 
 $('gmail').onclick=()=>openMail(true);
 $('mail').onclick=()=>openMail(false);
+
+const reportWarning=$('reportWarning');
+let pendingReport=null;
+function clearReportMarks(){
+document.querySelectorAll('[data-report-missing]').forEach(x=>x.removeAttribute('data-report-missing'));
+}
+function checkReport(){
+update();
+let missing=[];
+const add=(label,id)=>missing.push({label,id});
+if(!negative(v('m30')))add('ONU（改善前）','m30');
+if(!negative(v('m31')))add('ONU（改善後）','m31');
+if(!v('loss')&&!v('manual').replace(/^[-−]/,'').trim())add('ロス','manual');
+if(!v('fault'))add('故障','fault');
+if(!selectedRepairs().length&&!v('extra'))add('修理','repairs');
+if(!v('check'))add('正常性確認','check');
+if(!v('paid'))add('有償','paid');
+return missing;
+}
+function backToReport(missing){
+for(const {id} of missing)$(id).setAttribute('data-report-missing','');
+const first=$(missing[0].id);
+const target=missing[0].id==='repairs'?(first.querySelector('input')||$('extra')):first;
+target.scrollIntoView({block:'center'});
+target.focus({preventScroll:true});
+}
+function cancelReport(){
+if(!pendingReport)return;
+const {missing}=pendingReport;
+pendingReport=null;
+reportWarning.close();
+backToReport(missing);
+}
+function withReportCheck(action){
+clearReportMarks();
+const missing=checkReport();
+if(!missing.length)return action();
+if(typeof reportWarning.showModal!=='function'){
+if(confirm('未入力の項目があります：\n'+missing.map(x=>x.label).join('、')+'\n\n未入力のまま続けますか？'))return action();
+backToReport(missing);
+return;
+}
+pendingReport={missing,action};
+$('reportWarningItems').replaceChildren(...missing.map(({label})=>{
+const li=document.createElement('li');
+li.textContent=label;
+return li;
+}));
+reportWarning.showModal();
+}
+$('reportWarningBack').onclick=cancelReport;
+reportWarning.addEventListener('cancel',e=>{e.preventDefault();cancelReport();});
+$('reportWarningContinue').onclick=()=>{
+if(!pendingReport)return;
+const {action}=pendingReport;
+pendingReport=null;
+reportWarning.close();
+return action();
+};
+$('reportFields').addEventListener('input',clearReportMarks);
+$('reportFields').addEventListener('change',clearReportMarks);
+for(const id of ['gmail','mail','copyBody']){
+const control=$(id);
+const action=control.onclick;
+if(typeof action==='function')control.onclick=()=>withReportCheck(()=>action.call(control));
+}
 
 try{
 let raw=localStorage.getItem(KEY);
