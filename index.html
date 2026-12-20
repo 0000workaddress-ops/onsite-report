@@ -37,12 +37,13 @@ small{color:#64748b}
 #saveStatus{font-size:13px;color:#167447}
 #error{color:#ad4141;overflow-wrap:anywhere}
 input[readonly],textarea[readonly]{background:#f5f7fa}
+#opticalLossHelp{display:block;margin-top:6px}
 .controls button{font-size:14px;padding:6px}
 </style>
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.2.1 ／ Webアプリ版</small>
+<small>Ver.2.2.2 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -122,6 +123,17 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <b>改善前</b><b>改善後</b>
 </div>
 <div id="measure"></div>
+<div class="pair">
+<div>
+<label for="lightSourceOutput">光源出力</label>
+<input id="lightSourceOutput" inputmode="decimal" autocomplete="off" placeholder="例：6.44" aria-describedby="opticalLossHelp">
+</div>
+<div>
+<label for="lightReceivedPower">受光値</label>
+<input id="lightReceivedPower" inputmode="decimal" autocomplete="off" placeholder="例：6.85" aria-describedby="opticalLossHelp">
+</div>
+</div>
+<small id="opticalLossHelp">マイナス記号は不要。両方入力すると差をロスに表示します。両方空欄なら従来どおりONUの値から計算します。</small>
 <div class="pair">
 <div>
 <label>ロス（自動）</label>
@@ -297,14 +309,27 @@ let s=v(id).replace(/[^0-9]/g,'').slice(0,4);
 $(id).value=s.length>2?s.slice(0,2)+sep+s.slice(2):s;
 }
 
+function opticalPower(input){
+  const normal=input.normalize('NFKC').replace(/^−/,'-');
+  if(!/^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(normal))return NaN;
+  return -Math.abs(Number(normal));
+}
+
 function update(){
 let a=negative(v('m30'));
 let b=negative(v('m31'));
 
-let loss=a&&b&&
-Number.isFinite(Number(a))&&
-Number.isFinite(Number(b))
-?Math.abs(Number(a)-Number(b)).toFixed(2):'';
+const source=v('lightSourceOutput');
+const received=v('lightReceivedPower');
+let loss='';
+if(source||received){
+  const outputPower=opticalPower(source);
+  const receivedPower=opticalPower(received);
+  if(Number.isFinite(outputPower)&&Number.isFinite(receivedPower))
+    loss=Math.abs(outputPower-receivedPower).toFixed(2);
+}else if(a&&b&&Number.isFinite(Number(a))&&Number.isFinite(Number(b))){
+  loss=Math.abs(Number(a)-Number(b)).toFixed(2);
+}
 
 $('loss').value=loss;
 
