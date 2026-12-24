@@ -45,16 +45,11 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 #reportWarning .warn-continue{background:#93430e}
 [data-report-missing]{outline:2px solid #ad4141;outline-offset:1px}
 #terminalFields{border:0;margin:0;padding:0;min-width:0}
-#terminalPhotos .photo-slot{border:1px solid #c9d5e2;border-radius:10px;padding:12px;margin-top:12px}
-#terminalPhotos img{display:block;max-width:100%;max-height:290px;object-fit:contain;margin:9px auto}
-#terminalPhotos input[type=file]{padding:8px;font-size:14px}
-#terminalPhotos button[disabled],#sharePhotos[disabled]{opacity:.45;cursor:not-allowed}
-.photo-help{display:block;margin:6px 0;line-height:1.5}
 </style>
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small id="appVersion">Ver.2.2.8 ／ Webアプリ版</small>
+<small id="appVersion">Ver.2.2.9 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -200,35 +195,19 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <textarea id="notes"></textarea>
 </section>
 
-<section id="terminalPhotos">
+<section id="terminalDetails">
 <h2>端末交換（任意）</h2>
 <label class="check"><input type="checkbox" id="terminalExchange" aria-controls="terminalFields"> 端末交換あり</label>
-<small class="photo-help">チェックすると写真・シリアル番号・ランプ状況を入力できます。外すと本文・写真共有の対象外になります。</small>
+<small>チェックした場合だけ交換情報を報告本文に追加します。</small>
 <fieldset id="terminalFields" class="hidden" disabled>
-<label for="onuLampNote">退室時ONUランプ状況</label>
-<input id="onuLampNote" placeholder="例：ランプ正常、お客様にて正常性確認済み">
-<label for="taLampNote">TAランプ状況</label>
-<input id="taLampNote" placeholder="例：ミドリランプ全点灯、お客様にて発着信ご確認頂きました。">
-<div class="photo-slot">
 <label for="serialBefore">交換前端末シリアル</label>
 <input id="serialBefore" autocapitalize="characters" autocomplete="off" placeholder="シリアル番号">
-<label for="photoBefore">交換前の写真</label><input id="photoBefore" type="file" accept="image/*">
-<img id="previewBefore" class="hidden" alt="交換前の写真プレビュー">
-<small id="fileBefore"></small>
-<div class="pair"><button type="button" id="copyBefore" class="gray" disabled>写真コピー</button><button type="button" id="saveBefore" class="gray" disabled>写真を保存</button></div>
-<button type="button" id="removeBefore" class="gray" disabled>写真の選択を解除</button>
-</div>
-<div class="photo-slot">
 <label for="serialAfter">交換後端末シリアル</label>
 <input id="serialAfter" autocapitalize="characters" autocomplete="off" placeholder="シリアル番号">
-<label for="photoAfter">交換後の写真</label><input id="photoAfter" type="file" accept="image/*">
-<img id="previewAfter" class="hidden" alt="交換後の写真プレビュー">
-<small id="fileAfter"></small>
-<div class="pair"><button type="button" id="copyAfter" class="gray" disabled>写真コピー</button><button type="button" id="saveAfter" class="gray" disabled>写真を保存</button></div>
-<button type="button" id="removeAfter" class="gray" disabled>写真の選択を解除</button>
-</div>
-<small class="photo-help">文言・シリアル番号は下書きと履歴に保存します。写真は今回の共有用のみで、再読み込み・履歴呼び出し・バックアップには残りません。送信前に写真が合っているか、Wi-Fi暗号化キー等が写り込んでいないか確認してください。</small>
-<p id="photoStatus" role="status"></p>
+<label for="onuLampNote">退室時ONUランプ状況（任意）</label>
+<input id="onuLampNote" placeholder="実際のランプ状況">
+<label for="taLampNote">TAランプ状況（任意）</label>
+<input id="taLampNote" placeholder="実際のランプ状況">
 </fieldset>
 </section>
 
@@ -244,14 +223,6 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <textarea id="body" readonly style="height:350px"></textarea>
 <button id="gmail" class="green">Gmailで作成</button>
 <button id="mail">メールアプリで作成</button>
-<div id="photoShareControls" class="hidden">
-<small class="photo-help">写真付き報告は上の通常メール作成で件名・改行を維持し、メール画面で写真を添付してください。本文中に配置する場合は、各写真のコピーまたはメールアプリの挿入機能を使えます。</small>
-<button id="copyRichBody" type="button" class="gray" disabled>写真入り本文コピー（試験）</button>
-<small class="photo-help">対応環境では写真をシリアルの直下に配置した本文をコピーできます。メール画面で本文を貼り替え、改行・写真を確認してください。対応していない場合は通常の本文と手動添付を使ってください。</small>
-<button id="sharePhotos" type="button" class="gray" disabled>写真だけ共有（別の共有画面）</button>
-<small class="photo-help">写真だけを渡す機能です。メールを完成させるボタンではありません。</small>
-<p id="photoComposeStatus" role="status"></p>
-</div>
 <div class="pair">
 <button id="copyBody">本文コピー</button>
 <button id="saveHistory">履歴に保存</button>
@@ -301,137 +272,6 @@ addresses:{to:'',cc:''}
 let state=fresh();
 let blocked=false;
 let currentId='';
-const photoSlots={Before:null,After:null};
-let photoCase='';
-function exchangeEnabled(){return $('terminalExchange').checked;}
-function photosSelected(){return !!(photoSlots.Before||photoSlots.After);}
-function hasPhotos(){return exchangeEnabled()&&photosSelected();}
-function syncTerminalPanel(){
- const enabled=exchangeEnabled();
- $('terminalFields').classList.toggle('hidden',!enabled);
- $('terminalFields').disabled=!enabled;
- $('photoShareControls').classList.toggle('hidden',!enabled);
- for(const slot of ['Before','After'])updatePhotoUI(slot);
-}
-function photoStatus(message){$('photoStatus').textContent=message;$('photoComposeStatus').textContent=message;}
-function filenameFor(slot,file){
- const ext=(file.name.match(/\.[a-z0-9]{1,8}$/i)||[])[0]||'';
- return (slot==='Before'?'01_交換前端末':'02_交換後端末')+ext;
-}
-function updatePhotoUI(slot){
- const record=photoSlots[slot], img=$('preview'+slot);
- if(record){img.src=record.url;img.classList.remove('hidden');}
- else{img.removeAttribute('src');img.classList.add('hidden');}
- $('file'+slot).textContent=record?record.file.name+'（'+(record.file.size/1048576).toFixed(2)+' MB）':'';
- for(const id of ['save','remove'])$(id+slot).disabled=!record;
- $('copy'+slot).disabled=!record||typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function';
- $('sharePhotos').disabled=!hasPhotos();
- $('copyRichBody').disabled=!hasPhotos()||typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function'||(typeof ClipboardItem.supports==='function'&&!ClipboardItem.supports('text/html'));
-}
-function dropPhoto(slot){
- const record=photoSlots[slot];if(record)URL.revokeObjectURL(record.url);
- photoSlots[slot]=null;$('photo'+slot).value='';updatePhotoUI(slot);
-}
-function clearPhotos(message=''){
- for(const slot of ['Before','After'])dropPhoto(slot);
- photoCase='';if(message)photoStatus(message);else photoStatus('');
-}
-function selectPhoto(slot){
- if(!exchangeEnabled()){$('photo'+slot).value='';return;}
- const file=$('photo'+slot).files[0];if(!file)return;
- const isImage=file.type.startsWith('image/')||(!file.type&&/\.(?:jpe?g|png|webp|heic|heif|gif|bmp|tiff?)$/i.test(file.name));
- if(!isImage){$('photo'+slot).value='';photoStatus('画像ファイルを選択してください。');return;}
- const old=photoSlots[slot];if(old)URL.revokeObjectURL(old.url);
- photoSlots[slot]={file,url:URL.createObjectURL(file)};
- photoCase=v('fc').replace(/^FC/i,'');
- updatePhotoUI(slot);
- const total=Object.values(photoSlots).reduce((sum,x)=>sum+(x?.file.size||0),0);
- photoStatus(total>20*1048576?'写真の合計が20MBを超えています。メール側で添付できない場合があります。':'写真を選択しました。共有前にプレビューで確認してください。');
- changed();
-}
-function photoAsPNG(record,maxSide=Infinity){
- return new Promise((resolve,reject)=>{
-  const img=new Image();
-  img.onload=()=>{
-   try{const canvas=document.createElement('canvas');const ratio=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>blob?resolve(blob):reject(Error('画像を変換できません')),'image/png');}catch(e){reject(e);}
-  };
-  img.onerror=()=>reject(Error('画像の読み込みに失敗しました'));img.src=record.url;
- });
-}
-async function copyPhoto(slot){
- const record=photoSlots[slot];if(!exchangeEnabled()||!record)return;
- try{await navigator.clipboard.write([new ClipboardItem({'image/png':photoAsPNG(record)})]);photoStatus('写真をコピーしました。メールの該当するシリアルの直下で貼り付けてください。');}
- catch(e){photoStatus('この環境では写真コピーができません。写真を保存するか、メールの添付機能を使ってください。');}
-}
-function downloadPhoto(slot){
- const record=photoSlots[slot];if(!exchangeEnabled()||!record)return;
- const a=document.createElement('a');a.href=record.url;a.download=filenameFor(slot,record.file);document.body.append(a);a.click();a.remove();
- photoStatus('写真の保存を開始しました。メールの添付機能で選択してください。');
-}
-for(const slot of ['Before','After']){
- $('photo'+slot).onchange=()=>selectPhoto(slot);
- $('remove'+slot).onclick=()=>{dropPhoto(slot);photoStatus('写真の選択を解除しました。');changed();};
- $('copy'+slot).onclick=()=>copyPhoto(slot);
- $('save'+slot).onclick=()=>downloadPhoto(slot);
- $('preview'+slot).onerror=()=>photoStatus('この形式はプレビューできません。写真を開いて確認してから共有してください。');
-}
-function reportFiles(){
- if(!exchangeEnabled())return [];
- return ['Before','After'].filter(slot=>photoSlots[slot]).map(slot=>{
-  const file=photoSlots[slot].file;return new File([file],filenameFor(slot,file),{type:file.type,lastModified:file.lastModified});
- });
-}
-async function sharePhotosOnly(){
- if(!hasPhotos())return;
- const files=reportFiles();
- if(typeof navigator.share!=='function'||typeof navigator.canShare!=='function'||!navigator.canShare({files})){
-  photoStatus('このブラウザでは写真の一括共有に対応していません。写真の保存または手動添付を使ってください。');return;
- }
- try{await navigator.share({files});photoStatus('写真だけを共有画面に渡しました。報告メールは通常のメール作成から開いてください。');}
- catch(e){if(e.name==='AbortError')photoStatus('共有をキャンセルしました。写真はそのままです。');else photoStatus('写真共有できませんでした。写真の保存または手動添付を使ってください。');}
-}
-function asDataURL(blob){
- return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('画像を読み込めません'));reader.readAsDataURL(blob);});
-}
-async function richBodyHTML(plain,records){
- const images={};
- for(const slot of ['Before','After'])if(records[slot])images[slot]=await asDataURL(await photoAsPNG(records[slot],1600));
- const wrapper=document.createElement('div');
- wrapper.style.cssText='font-family:sans-serif;font-size:15px;line-height:1.5';
- for(const line of plain.split(/\r?\n/)){
-  const row=document.createElement('div');
-  if(line)row.textContent=line;else row.append(document.createElement('br'));
-  wrapper.append(row);
-  const slot=(line==='交換前端末シリアル'||line.startsWith('交換前端末シリアル '))?'Before':(line==='交換後端末シリアル'||line.startsWith('交換後端末シリアル '))?'After':'';
-  if(slot&&images[slot]){
-   const image=document.createElement('img');
-   image.src=images[slot];image.alt=slot==='Before'?'交換前端末写真':'交換後端末写真';
-   image.width=360;image.style.cssText='display:block;max-width:100%;height:auto';
-   const pictureRow=document.createElement('div');pictureRow.append(image);wrapper.append(pictureRow);
-   delete images[slot];
-  }
- }
- return wrapper.outerHTML;
-}
-async function copyRichBody(){
- if(!hasPhotos())return;
- update();
- const plain=v('body'),records={...photoSlots};
- try{
-  if(typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function')throw Error('未対応');
-  const rich=richBodyHTML(plain,records).then(html=>new Blob([html],{type:'text/html'}));
-  rich.catch(()=>{});
-  // Safari requires the clipboard write itself to start during the tap.
-  await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([plain],{type:'text/plain'}),'text/html':rich})]);
-  photoStatus('写真入り本文をコピーしました（試験）。通常のメール作成で本文を貼り替え、件名・改行・写真を確認してください。');
- }catch(e){photoStatus('写真入りコピーはこの環境で使えませんでした。通常のメール作成と手動添付を使ってください。');}
-}
-
-function openMailWithPhotos(g){
- if(hasPhotos()&&!confirm('件名・改行を保った通常の報告メールを開きます。写真はメール画面で手動添付・挿入してください。続けますか？'))return;
- return openMail(g);
-}
-
 
 function showError(e){
 $('error').textContent=String(e);
@@ -466,7 +306,7 @@ $('dates').insertAdjacentHTML('beforeend',
 
 const fields=()=>Array.from(
 $('reportFields').querySelectorAll('input,select,textarea')
-).filter(x=>x.id&&!x.readOnly&&x.type!=='file');
+).filter(x=>x.id&&!x.readOnly);
 
 const selectedRepairs=()=>Array.from(
 document.querySelectorAll('[name=repair]:checked')
@@ -590,19 +430,22 @@ lines.push(n+' :'+
 });
 
 lines.push('','備考：'+v('notes'));
-const terminalLines=[];
-if(exchangeEnabled()){
-if(v('onuLampNote'))terminalLines.push('退室時ONUランプ状況：'+v('onuLampNote'));
-if(v('taLampNote'))terminalLines.push('TAランプ状況：'+v('taLampNote'));
-for(const slot of ['Before','After']){
- const serial=v('serial'+slot);
- if(serial||photoSlots[slot])terminalLines.push((slot==='Before'?'交換前端末シリアル':'交換後端末シリアル')+' '+serial);
-}
-if(terminalLines.length)lines.push('',...terminalLines);
+if($('terminalExchange').checked){
+ const terminalLines=[];
+ if(v('onuLampNote'))terminalLines.push('退室時ONUランプ状況：'+v('onuLampNote'));
+ if(v('taLampNote'))terminalLines.push('TAランプ状況：'+v('taLampNote'));
+ if(v('serialBefore'))terminalLines.push('交換前端末シリアル '+v('serialBefore'));
+ if(v('serialAfter'))terminalLines.push('交換後端末シリアル '+v('serialAfter'));
+ if(terminalLines.length)lines.push('',...terminalLines);
 }
 $('body').value=lines.join('\n');
 }
 
+function syncTerminalPanel(){
+ const enabled=$('terminalExchange').checked;
+ $('terminalFields').classList.toggle('hidden',!enabled);
+ $('terminalFields').disabled=!enabled;
+}
 function normalityText(){return [v('check'),$('onuReplacedNormal').checked?'ONU交換後正常':''].filter(Boolean).join('、');}
 
 function collect(){
@@ -629,9 +472,7 @@ x.value=d[x.id]??(
 
 if(!v('m00')&&v('m01'))$('m00').value=v('m01');
 $('m01').value='';
-if(!Object.prototype.hasOwnProperty.call(d,'terminalExchange')){
- $('terminalExchange').checked=['serialBefore','serialAfter','onuLampNote','taLampNote'].some(id=>!!v(id));
-}
+if(!Object.prototype.hasOwnProperty.call(d,'terminalExchange'))$('terminalExchange').checked=['serialBefore','serialAfter','onuLampNote','taLampNote'].some(id=>!!v(id));
 syncTerminalPanel();
 renderChoices(d.selectedRepairs||[]);
 update();
@@ -715,11 +556,6 @@ changed();
 $('reportFields').addEventListener('input',e=>{
 let id=e.target.id;
 if(id==='terminalExchange')syncTerminalPanel();
-if(id==='fc'&&photosSelected()){
- const next=v('fc').replace(/^FC/i,'');
- if(photoCase&&next!==photoCase)clearPhotos('案件番号が変更されたため、写真の選択を解除しました。');
- else photoCase=next;
-}
 if(['start','end'].includes(id))format(id,':');
 if(['d1','d2','d3'].includes(id))format(id,'/');
 changed();
@@ -817,13 +653,12 @@ p.textContent=x.date;
 
 r.append(
 button('呼び出す',()=>{
-if(!confirm('現在の入力を履歴の内容に置き換えますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
+if(!confirm('現在の入力を履歴の内容に置き換えますか？'))return;
 
 if(transaction(()=>{
 restore(x.data);
 currentId=x.id;
 })){
-clearPhotos();update();persist();
 $('historyPanel').classList.add('hidden');
 scrollTo(0,0);
 }
@@ -864,13 +699,12 @@ b.onclick=()=>$(b.dataset.close).classList.add('hidden');
 });
 
 function reset(){
-clearPhotos();
 state.addresses={to:v('to'),cc:v('cc')};
 restore({});
 }
 
 $('newCase').onclick=()=>{
-if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
+if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'))return;
 
 if(!v('fc')&&
 !confirm('案件番号がありません。入力内容を破棄しますか？'))return;
@@ -884,7 +718,7 @@ scrollTo(0,0);
 };
 
 $('clearFields').onclick=()=>{
-if(confirm('現在の入力内容を消去しますか？'+(photosSelected()?' 写真の選択も解除されます。':''))){
+if(confirm('現在の入力内容を消去しますか？')){
 transaction(reset);
 }
 };
@@ -1048,7 +882,7 @@ if(!f)return;
 
 let s=validate(JSON.parse(await f.text()));
 
-if(!confirm('現在のデータをバックアップの内容に置き換えますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
+if(!confirm('現在のデータをバックアップの内容に置き換えますか？'))return;
 
 let old=state;
 let d=collect();
@@ -1066,7 +900,6 @@ restore(d);
 return;
 }
 
-clearPhotos();update();persist();
 alert('復元しました');
 
 }catch(err){
@@ -1178,10 +1011,8 @@ function composeURL(g,userAgent){
  return 'mailto:'+e(v('to'))+'?'+q;
 }
 
-$('gmail').onclick=()=>openMailWithPhotos(true);
-$('mail').onclick=()=>openMailWithPhotos(false);
-$('sharePhotos').onclick=sharePhotosOnly;
-$('copyRichBody').onclick=copyRichBody;
+$('gmail').onclick=()=>openMail(true);
+$('mail').onclick=()=>openMail(false);
 
 const reportWarning=$('reportWarning');
 let pendingReport=null;
@@ -1244,7 +1075,7 @@ return action();
 };
 $('reportFields').addEventListener('input',clearReportMarks);
 $('reportFields').addEventListener('change',clearReportMarks);
-for(const id of ['gmail','mail','copyBody','copyRichBody']){
+for(const id of ['gmail','mail','copyBody']){
 const control=$(id);
 const action=control.onclick;
 if(typeof action==='function')control.onclick=()=>withReportCheck(()=>action.call(control));
@@ -1314,7 +1145,6 @@ async function refreshApp(){
    if(reg){await timeoutTask(reg.update());await waitWorker(reg.installing);activated=await activateWaiting(reg);}
   }
   if(version===current&&!activated){status.textContent='現在のバージョンが最新版です（'+current+'）。';return;}
-  if(photosSelected()&&!confirm('選択中の写真は更新すると解除されます。続けますか？')){status.textContent='更新を中止しました。';return;}
   if(!persist())throw Error('下書きを保存できません');
   status.textContent='最新版 '+version+' を開きます…';
   const target=new URL(location.href);target.searchParams.set('_onsite_update',stamp);
