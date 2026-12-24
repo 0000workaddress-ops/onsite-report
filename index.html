@@ -48,7 +48,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.2.3 ／ Webアプリ版</small>
+<small>Ver.2.2.4 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -129,26 +129,36 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 </div>
 <div id="measure"></div>
 <div class="pair">
+<b>ロス測定（改善前）</b><b>ロス測定（改善後）</b>
 <div>
 <label for="lightSourceOutput">光源出力</label>
 <input id="lightSourceOutput" inputmode="decimal" autocomplete="off" placeholder="例：6.44" aria-describedby="opticalLossHelp">
-</div>
-<div>
+</div><div>
+<label for="lightSourceOutputAfter">光源出力</label>
+<input id="lightSourceOutputAfter" inputmode="decimal" autocomplete="off" placeholder="任意" aria-describedby="opticalLossHelp">
+</div><div>
 <label for="lightReceivedPower">受光値</label>
 <input id="lightReceivedPower" inputmode="decimal" autocomplete="off" placeholder="例：6.85" aria-describedby="opticalLossHelp">
+</div><div>
+<label for="lightReceivedPowerAfter">受光値</label>
+<input id="lightReceivedPowerAfter" inputmode="decimal" autocomplete="off" placeholder="任意" aria-describedby="opticalLossHelp">
 </div>
-</div>
-<small id="opticalLossHelp">マイナス記号は不要。両方入力すると差をロスに表示します。両方空欄なら従来どおりONUの値から計算します。</small>
-<div class="pair">
 <div>
-<label>ロス（自動）</label>
+<label for="loss">ロス（自動・改善前）</label>
 <input id="loss" readonly>
-</div>
-<div>
-<label>ロス（手入力）</label>
+</div><div>
+<label for="lossAfter">ロス（自動・改善後）</label>
+<input id="lossAfter" readonly>
+</div><div>
+<label for="manual">ロス（手入力・改善前）</label>
 <input id="manual" inputmode="decimal">
+</div><div>
+<label for="manualAfter">ロス（手入力・改善後）</label>
+<input id="manualAfter" inputmode="decimal">
 </div>
 </div>
+<small id="opticalLossHelp">マイナス記号は不要。光源出力・受光値の組があればその差、次に手入力、なければキャビ直とONUの差を使います。改善後の基準が空欄なら改善前の値を使用します。</small>
+<small id="legacyLossHelp" class="hidden">キャビ直が未入力のため、従来のONU前後差を改善前のロス欄に表示しています。</small>
 </section>
 
 <section>
@@ -328,23 +338,39 @@ function opticalPower(input){
   return -Math.abs(Number(normal));
 }
 
-function update(){
-let a=negative(v('m30'));
-let b=negative(v('m31'));
-
-const source=v('lightSourceOutput');
-const received=v('lightReceivedPower');
-let loss='';
-if(source||received){
-  const outputPower=opticalPower(source);
-  const receivedPower=opticalPower(received);
-  if(Number.isFinite(outputPower)&&Number.isFinite(receivedPower))
-    loss=Math.abs(outputPower-receivedPower).toFixed(2);
-}else if(a&&b&&Number.isFinite(Number(a))&&Number.isFinite(Number(b))){
-  loss=Math.abs(Number(a)-Number(b)).toFixed(2);
+function lossDifference(a,b){
+const x=opticalPower(a), y=opticalPower(b);
+return Number.isFinite(x)&&Number.isFinite(y)?Math.abs(x-y).toFixed(2):'';
 }
-
-$('loss').value=loss;
+function manualLoss(id){
+const raw=v(id).normalize('NFKC').replace(/^[-−]/,'');
+return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)&&Number.isFinite(Number(raw))?raw:'';
+}
+function calculateLoss(){
+const source=v('lightSourceOutput'), received=v('lightReceivedPower');
+const sourceAfter=v('lightSourceOutputAfter'), receivedAfter=v('lightReceivedPowerAfter');
+const cabinet=v('m00'), cabinetAfter=v('m01');
+const beforeManual=manualLoss('manual'), afterManual=manualLoss('manualAfter');
+let before=source||received?lossDifference(source,received):'';
+let after=sourceAfter||receivedAfter?lossDifference(sourceAfter||source,receivedAfter):'';
+let autoBefore=before, autoAfter=after;
+if(!source&&!received&&!beforeManual)
+  before=autoBefore=lossDifference(cabinet,v('m30'));
+if(!sourceAfter&&!receivedAfter&&!afterManual)
+  after=autoAfter=lossDifference(cabinetAfter||cabinet,v('m31'));
+let legacy=false;
+if(!before&&!beforeManual&&!after&&!afterManual&&!source&&!received&&!sourceAfter&&!receivedAfter&&!cabinet&&!cabinetAfter){
+  before=autoBefore=lossDifference(v('m30'),v('m31'));
+  legacy=!!before;
+}
+$('legacyLossHelp').classList.toggle('hidden',!legacy);
+$('loss').value=autoBefore;
+$('lossAfter').value=autoAfter;
+return {before:before||beforeManual,after:after||afterManual};
+}
+function update(){
+const losses=calculateLoss();
+const lossText=losses.after?(losses.before?losses.before+'→'+losses.after:'→'+losses.after):losses.before;
 
 let r=selectedRepairs();
 if(v('extra'))r.push(v('extra'));
@@ -366,7 +392,7 @@ names.forEach((n,i)=>
 lines.push(n+(i===3?' :':'：')+measure(i)));
 
 lines.push(
-'ロス：'+(loss||v('manual').replace(/^-/ ,'')),
+'ロス：'+lossText,
 '',
 '故障：'+v('fault'),
 '修理：'+r.join('、'),
@@ -911,9 +937,11 @@ return fail(id,'受光値を数値またはLOで入力してください');
 }
 }
 
-if(v('manual')&&
-!/^-?\d+(?:\.\d+)?$/.test(v('manual'))){
-return fail('manual','ロスを数値で入力してください');
+for(const id of ['manual','manualAfter']){
+if(v(id)&&!manualLoss(id))return fail(id,'ロスを数値で入力してください');
+}
+for(const id of ['lightSourceOutput','lightReceivedPower','lightSourceOutputAfter','lightReceivedPowerAfter']){
+if(v(id)&&!Number.isFinite(opticalPower(v(id))))return fail(id,'光源出力・受光値を数値で入力してください');
 }
 
 return true;
@@ -963,7 +991,8 @@ let missing=[];
 const add=(label,id)=>missing.push({label,id});
 if(!negative(v('m30')))add('ONU（改善前）','m30');
 if(!negative(v('m31')))add('ONU（改善後）','m31');
-if(!v('loss')&&!v('manual').replace(/^[-−]/,'').trim())add('ロス','manual');
+const losses=calculateLoss();
+if(!losses.before&&!losses.after)add('ロス','manual');
 if(!v('fault'))add('故障','fault');
 if(!selectedRepairs().length&&!v('extra'))add('修理','repairs');
 if(!v('check'))add('正常性確認','check');
