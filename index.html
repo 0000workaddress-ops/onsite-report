@@ -54,7 +54,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small id="appVersion">Ver.2.2.7 ／ Webアプリ版</small>
+<small id="appVersion">Ver.2.2.8 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -242,12 +242,16 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <input id="subject" readonly>
 <label>本文</label>
 <textarea id="body" readonly style="height:350px"></textarea>
-<div id="photoShareControls" class="hidden">
-<button id="sharePhotos" type="button" class="green" disabled>写真と本文を共有（メールアプリを選択）</button>
-<small class="photo-help">共有先によって本文・件名が渡らない場合があります。宛先はメール画面で入力してください。写真の本文内配置は、メール画面で対応するシリアルの直下に貼り付け・挿入してください。</small>
-</div>
 <button id="gmail" class="green">Gmailで作成</button>
 <button id="mail">メールアプリで作成</button>
+<div id="photoShareControls" class="hidden">
+<small class="photo-help">写真付き報告は上の通常メール作成で件名・改行を維持し、メール画面で写真を添付してください。本文中に配置する場合は、各写真のコピーまたはメールアプリの挿入機能を使えます。</small>
+<button id="copyRichBody" type="button" class="gray" disabled>写真入り本文コピー（試験）</button>
+<small class="photo-help">対応環境では写真をシリアルの直下に配置した本文をコピーできます。メール画面で本文を貼り替え、改行・写真を確認してください。対応していない場合は通常の本文と手動添付を使ってください。</small>
+<button id="sharePhotos" type="button" class="gray" disabled>写真だけ共有（別の共有画面）</button>
+<small class="photo-help">写真だけを渡す機能です。メールを完成させるボタンではありません。</small>
+<p id="photoComposeStatus" role="status"></p>
+</div>
 <div class="pair">
 <button id="copyBody">本文コピー</button>
 <button id="saveHistory">履歴に保存</button>
@@ -309,7 +313,7 @@ function syncTerminalPanel(){
  $('photoShareControls').classList.toggle('hidden',!enabled);
  for(const slot of ['Before','After'])updatePhotoUI(slot);
 }
-function photoStatus(message){$('photoStatus').textContent=message;}
+function photoStatus(message){$('photoStatus').textContent=message;$('photoComposeStatus').textContent=message;}
 function filenameFor(slot,file){
  const ext=(file.name.match(/\.[a-z0-9]{1,8}$/i)||[])[0]||'';
  return (slot==='Before'?'01_交換前端末':'02_交換後端末')+ext;
@@ -322,6 +326,7 @@ function updatePhotoUI(slot){
  for(const id of ['save','remove'])$(id+slot).disabled=!record;
  $('copy'+slot).disabled=!record||typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function';
  $('sharePhotos').disabled=!hasPhotos();
+ $('copyRichBody').disabled=!hasPhotos()||typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function'||(typeof ClipboardItem.supports==='function'&&!ClipboardItem.supports('text/html'));
 }
 function dropPhoto(slot){
  const record=photoSlots[slot];if(record)URL.revokeObjectURL(record.url);
@@ -344,11 +349,11 @@ function selectPhoto(slot){
  photoStatus(total>20*1048576?'写真の合計が20MBを超えています。メール側で添付できない場合があります。':'写真を選択しました。共有前にプレビューで確認してください。');
  changed();
 }
-function photoAsPNG(record){
+function photoAsPNG(record,maxSide=Infinity){
  return new Promise((resolve,reject)=>{
   const img=new Image();
   img.onload=()=>{
-   try{const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;canvas.getContext('2d').drawImage(img,0,0);canvas.toBlob(blob=>blob?resolve(blob):reject(Error('画像を変換できません')),'image/png');}catch(e){reject(e);}
+   try{const canvas=document.createElement('canvas');const ratio=Math.min(1,maxSide/Math.max(img.naturalWidth,img.naturalHeight));canvas.width=Math.max(1,Math.round(img.naturalWidth*ratio));canvas.height=Math.max(1,Math.round(img.naturalHeight*ratio));canvas.getContext('2d').drawImage(img,0,0,canvas.width,canvas.height);canvas.toBlob(blob=>blob?resolve(blob):reject(Error('画像を変換できません')),'image/png');}catch(e){reject(e);}
   };
   img.onerror=()=>reject(Error('画像の読み込みに失敗しました'));img.src=record.url;
  });
@@ -376,19 +381,54 @@ function reportFiles(){
   const file=photoSlots[slot].file;return new File([file],filenameFor(slot,file),{type:file.type,lastModified:file.lastModified});
  });
 }
-async function sharePhotoReport(){
+async function sharePhotosOnly(){
  if(!hasPhotos())return;
- if(!checkMail())return;
- const files=reportFiles();update();
+ const files=reportFiles();
  if(typeof navigator.share!=='function'||typeof navigator.canShare!=='function'||!navigator.canShare({files})){
-  photoStatus('このブラウザでは写真の一括共有に対応していません。通常のメール作成から開き、写真を手動で添付してください。');return;
+  photoStatus('このブラウザでは写真の一括共有に対応していません。写真の保存または手動添付を使ってください。');return;
  }
- if(!transaction(archive))return;
- try{await navigator.share({files,title:v('subject'),text:v('body')});photoStatus('共有画面に渡しました。宛先・件名・本文・写真を確認してから送信してください。');}
- catch(e){if(e.name==='AbortError')photoStatus('共有をキャンセルしました。写真はそのままです。');else photoStatus('共有できませんでした。通常のメール作成と手動添付を使ってください。');}
+ try{await navigator.share({files});photoStatus('写真だけを共有画面に渡しました。報告メールは通常のメール作成から開いてください。');}
+ catch(e){if(e.name==='AbortError')photoStatus('共有をキャンセルしました。写真はそのままです。');else photoStatus('写真共有できませんでした。写真の保存または手動添付を使ってください。');}
 }
+function asDataURL(blob){
+ return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(Error('画像を読み込めません'));reader.readAsDataURL(blob);});
+}
+async function richBodyHTML(plain,records){
+ const images={};
+ for(const slot of ['Before','After'])if(records[slot])images[slot]=await asDataURL(await photoAsPNG(records[slot],1600));
+ const wrapper=document.createElement('div');
+ wrapper.style.cssText='font-family:sans-serif;font-size:15px;line-height:1.5';
+ for(const line of plain.split(/\r?\n/)){
+  const row=document.createElement('div');
+  if(line)row.textContent=line;else row.append(document.createElement('br'));
+  wrapper.append(row);
+  const slot=(line==='交換前端末シリアル'||line.startsWith('交換前端末シリアル '))?'Before':(line==='交換後端末シリアル'||line.startsWith('交換後端末シリアル '))?'After':'';
+  if(slot&&images[slot]){
+   const image=document.createElement('img');
+   image.src=images[slot];image.alt=slot==='Before'?'交換前端末写真':'交換後端末写真';
+   image.width=360;image.style.cssText='display:block;max-width:100%;height:auto';
+   const pictureRow=document.createElement('div');pictureRow.append(image);wrapper.append(pictureRow);
+   delete images[slot];
+  }
+ }
+ return wrapper.outerHTML;
+}
+async function copyRichBody(){
+ if(!hasPhotos())return;
+ update();
+ const plain=v('body'),records={...photoSlots};
+ try{
+  if(typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function')throw Error('未対応');
+  const rich=richBodyHTML(plain,records).then(html=>new Blob([html],{type:'text/html'}));
+  rich.catch(()=>{});
+  // Safari requires the clipboard write itself to start during the tap.
+  await navigator.clipboard.write([new ClipboardItem({'text/plain':new Blob([plain],{type:'text/plain'}),'text/html':rich})]);
+  photoStatus('写真入り本文をコピーしました（試験）。通常のメール作成で本文を貼り替え、件名・改行・写真を確認してください。');
+ }catch(e){photoStatus('写真入りコピーはこの環境で使えませんでした。通常のメール作成と手動添付を使ってください。');}
+}
+
 function openMailWithPhotos(g){
- if(hasPhotos()&&!confirm('このボタンでは写真を自動添付できません。メール画面で写真を手動で添付する場合はOKを押してください。写真付き共有へ戻るにはキャンセルを押してください。'))return;
+ if(hasPhotos()&&!confirm('件名・改行を保った通常の報告メールを開きます。写真はメール画面で手動添付・挿入してください。続けますか？'))return;
  return openMail(g);
 }
 
@@ -1126,31 +1166,22 @@ update();
 
 if(!transaction(archive))return;
 
-let e=encodeURIComponent;
-
-let q='cc='+e(v('cc'))+
-'&subject='+e(v('subject'))+
-'&body='+e(v('body'));
-
-if(g&&/iPhone|iPad|iPod/.test(navigator.userAgent)){
-
-location.href='googlegmail:///co?to='+e(v('to'))+'&'+q;
-
-}else if(g&&/Android/i.test(navigator.userAgent)){
-
-location.href='intent://send?to='+e(v('to'))+'&'+q+
-'#Intent;scheme=mailto;package=com.google.android.gm;end';
-
-}else{
-
-location.href='mailto:'+e(v('to'))+'?'+q;
-
+location.href=composeURL(g,navigator.userAgent);
 }
+function composeURL(g,userAgent){
+ const e=encodeURIComponent;
+ const mobileGmail=g&&/iPhone|iPad|iPod|Android/i.test(userAgent);
+ const body=mobileGmail?v('body'):v('body').replace(/\r?\n/g,'\r\n');
+ const q='cc='+e(v('cc'))+'&subject='+e(v('subject'))+'&body='+e(body);
+ if(g&&/iPhone|iPad|iPod/i.test(userAgent))return 'googlegmail:///co?to='+e(v('to'))+'&'+q;
+ if(g&&/Android/i.test(userAgent))return 'intent://send?to='+e(v('to'))+'&'+q+'#Intent;scheme=mailto;package=com.google.android.gm;end';
+ return 'mailto:'+e(v('to'))+'?'+q;
 }
 
 $('gmail').onclick=()=>openMailWithPhotos(true);
 $('mail').onclick=()=>openMailWithPhotos(false);
-$('sharePhotos').onclick=sharePhotoReport;
+$('sharePhotos').onclick=sharePhotosOnly;
+$('copyRichBody').onclick=copyRichBody;
 
 const reportWarning=$('reportWarning');
 let pendingReport=null;
@@ -1213,7 +1244,7 @@ return action();
 };
 $('reportFields').addEventListener('input',clearReportMarks);
 $('reportFields').addEventListener('change',clearReportMarks);
-for(const id of ['gmail','mail','copyBody','sharePhotos']){
+for(const id of ['gmail','mail','copyBody','copyRichBody']){
 const control=$(id);
 const action=control.onclick;
 if(typeof action==='function')control.onclick=()=>withReportCheck(()=>action.call(control));
