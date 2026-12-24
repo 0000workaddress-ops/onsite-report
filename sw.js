@@ -1,4 +1,4 @@
-const CACHE = 'onsite-report-v224';
+const CACHE = 'onsite-report-v227';
 const HOME = new URL('./index.html', self.location.href).href;
 
 self.addEventListener('install', event => {
@@ -48,4 +48,8 @@ self.addEventListener('fetch', event => {
       )
     );
   }
+});
+
+self.addEventListener('message', event => {
+  if(event.data?.type === 'ONSITE_SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });

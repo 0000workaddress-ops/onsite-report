@@ -44,11 +44,17 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 #reportWarning li{margin-bottom:5px}
 #reportWarning .warn-continue{background:#93430e}
 [data-report-missing]{outline:2px solid #ad4141;outline-offset:1px}
+#terminalFields{border:0;margin:0;padding:0;min-width:0}
+#terminalPhotos .photo-slot{border:1px solid #c9d5e2;border-radius:10px;padding:12px;margin-top:12px}
+#terminalPhotos img{display:block;max-width:100%;max-height:290px;object-fit:contain;margin:9px auto}
+#terminalPhotos input[type=file]{padding:8px;font-size:14px}
+#terminalPhotos button[disabled],#sharePhotos[disabled]{opacity:.45;cursor:not-allowed}
+.photo-help{display:block;margin:6px 0;line-height:1.5}
 </style>
 </head>
 <body>
 <h1>オンサイト報告</h1>
-<small>Ver.2.2.4 ／ Webアプリ版</small>
+<small id="appVersion">Ver.2.2.7 ／ Webアプリ版</small>
 <p id="saveStatus">読み込み中</p>
 <small id="offline"></small>
 <p id="error"></p>
@@ -58,6 +64,8 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <button id="historyButton">報告履歴</button>
 <button id="settingsButton">項目設定</button>
 <button id="backupButton">バックアップ</button>
+<button id="updateApp" class="gray" type="button" style="grid-column:1/-1">↻ アプリを更新</button>
+<small id="updateStatus" role="status" style="grid-column:1/-1"></small>
 </div>
 
 <section id="historyPanel" class="hidden">
@@ -157,7 +165,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <input id="manualAfter" inputmode="decimal">
 </div>
 </div>
-<small id="opticalLossHelp">マイナス記号は不要。光源出力・受光値の組があればその差、次に手入力、なければキャビ直とONUの差を使います。改善後の基準が空欄なら改善前の値を使用します。</small>
+<small id="opticalLossHelp">マイナス記号は不要。光源出力・受光値の組があればその差、次に手入力、なければキャビ直とONUの差を使います。キャビ直は改善前後共通の基準です。光源出力の改善後が空欄の場合は改善前を使います。</small>
 <small id="legacyLossHelp" class="hidden">キャビ直が未入力のため、従来のONU前後差を改善前のロス欄に表示しています。</small>
 </section>
 
@@ -176,6 +184,7 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <option>正常性確認済み</option>
 <option>未確認</option>
 </select>
+<label class="check"><input type="checkbox" id="onuReplacedNormal"> ONU交換後正常</label>
 <label>有償</label>
 <select id="paid">
 <option></option>
@@ -191,6 +200,38 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <textarea id="notes"></textarea>
 </section>
 
+<section id="terminalPhotos">
+<h2>端末交換（任意）</h2>
+<label class="check"><input type="checkbox" id="terminalExchange" aria-controls="terminalFields"> 端末交換あり</label>
+<small class="photo-help">チェックすると写真・シリアル番号・ランプ状況を入力できます。外すと本文・写真共有の対象外になります。</small>
+<fieldset id="terminalFields" class="hidden" disabled>
+<label for="onuLampNote">退室時ONUランプ状況</label>
+<input id="onuLampNote" placeholder="例：ランプ正常、お客様にて正常性確認済み">
+<label for="taLampNote">TAランプ状況</label>
+<input id="taLampNote" placeholder="例：ミドリランプ全点灯、お客様にて発着信ご確認頂きました。">
+<div class="photo-slot">
+<label for="serialBefore">交換前端末シリアル</label>
+<input id="serialBefore" autocapitalize="characters" autocomplete="off" placeholder="シリアル番号">
+<label for="photoBefore">交換前の写真</label><input id="photoBefore" type="file" accept="image/*">
+<img id="previewBefore" class="hidden" alt="交換前の写真プレビュー">
+<small id="fileBefore"></small>
+<div class="pair"><button type="button" id="copyBefore" class="gray" disabled>写真コピー</button><button type="button" id="saveBefore" class="gray" disabled>写真を保存</button></div>
+<button type="button" id="removeBefore" class="gray" disabled>写真の選択を解除</button>
+</div>
+<div class="photo-slot">
+<label for="serialAfter">交換後端末シリアル</label>
+<input id="serialAfter" autocapitalize="characters" autocomplete="off" placeholder="シリアル番号">
+<label for="photoAfter">交換後の写真</label><input id="photoAfter" type="file" accept="image/*">
+<img id="previewAfter" class="hidden" alt="交換後の写真プレビュー">
+<small id="fileAfter"></small>
+<div class="pair"><button type="button" id="copyAfter" class="gray" disabled>写真コピー</button><button type="button" id="saveAfter" class="gray" disabled>写真を保存</button></div>
+<button type="button" id="removeAfter" class="gray" disabled>写真の選択を解除</button>
+</div>
+<small class="photo-help">文言・シリアル番号は下書きと履歴に保存します。写真は今回の共有用のみで、再読み込み・履歴呼び出し・バックアップには残りません。送信前に写真が合っているか、Wi-Fi暗号化キー等が写り込んでいないか確認してください。</small>
+<p id="photoStatus" role="status"></p>
+</fieldset>
+</section>
+
 <section>
 <h2>完成メール</h2>
 <label>宛先（初回のみ登録）</label>
@@ -201,6 +242,10 @@ input[readonly],textarea[readonly]{background:#f5f7fa}
 <input id="subject" readonly>
 <label>本文</label>
 <textarea id="body" readonly style="height:350px"></textarea>
+<div id="photoShareControls" class="hidden">
+<button id="sharePhotos" type="button" class="green" disabled>写真と本文を共有（メールアプリを選択）</button>
+<small class="photo-help">共有先によって本文・件名が渡らない場合があります。宛先はメール画面で入力してください。写真の本文内配置は、メール画面で対応するシリアルの直下に貼り付け・挿入してください。</small>
+</div>
 <button id="gmail" class="green">Gmailで作成</button>
 <button id="mail">メールアプリで作成</button>
 <div class="pair">
@@ -252,6 +297,101 @@ addresses:{to:'',cc:''}
 let state=fresh();
 let blocked=false;
 let currentId='';
+const photoSlots={Before:null,After:null};
+let photoCase='';
+function exchangeEnabled(){return $('terminalExchange').checked;}
+function photosSelected(){return !!(photoSlots.Before||photoSlots.After);}
+function hasPhotos(){return exchangeEnabled()&&photosSelected();}
+function syncTerminalPanel(){
+ const enabled=exchangeEnabled();
+ $('terminalFields').classList.toggle('hidden',!enabled);
+ $('terminalFields').disabled=!enabled;
+ $('photoShareControls').classList.toggle('hidden',!enabled);
+ for(const slot of ['Before','After'])updatePhotoUI(slot);
+}
+function photoStatus(message){$('photoStatus').textContent=message;}
+function filenameFor(slot,file){
+ const ext=(file.name.match(/\.[a-z0-9]{1,8}$/i)||[])[0]||'';
+ return (slot==='Before'?'01_交換前端末':'02_交換後端末')+ext;
+}
+function updatePhotoUI(slot){
+ const record=photoSlots[slot], img=$('preview'+slot);
+ if(record){img.src=record.url;img.classList.remove('hidden');}
+ else{img.removeAttribute('src');img.classList.add('hidden');}
+ $('file'+slot).textContent=record?record.file.name+'（'+(record.file.size/1048576).toFixed(2)+' MB）':'';
+ for(const id of ['save','remove'])$(id+slot).disabled=!record;
+ $('copy'+slot).disabled=!record||typeof ClipboardItem==='undefined'||typeof navigator.clipboard?.write!=='function';
+ $('sharePhotos').disabled=!hasPhotos();
+}
+function dropPhoto(slot){
+ const record=photoSlots[slot];if(record)URL.revokeObjectURL(record.url);
+ photoSlots[slot]=null;$('photo'+slot).value='';updatePhotoUI(slot);
+}
+function clearPhotos(message=''){
+ for(const slot of ['Before','After'])dropPhoto(slot);
+ photoCase='';if(message)photoStatus(message);else photoStatus('');
+}
+function selectPhoto(slot){
+ if(!exchangeEnabled()){$('photo'+slot).value='';return;}
+ const file=$('photo'+slot).files[0];if(!file)return;
+ const isImage=file.type.startsWith('image/')||(!file.type&&/\.(?:jpe?g|png|webp|heic|heif|gif|bmp|tiff?)$/i.test(file.name));
+ if(!isImage){$('photo'+slot).value='';photoStatus('画像ファイルを選択してください。');return;}
+ const old=photoSlots[slot];if(old)URL.revokeObjectURL(old.url);
+ photoSlots[slot]={file,url:URL.createObjectURL(file)};
+ photoCase=v('fc').replace(/^FC/i,'');
+ updatePhotoUI(slot);
+ const total=Object.values(photoSlots).reduce((sum,x)=>sum+(x?.file.size||0),0);
+ photoStatus(total>20*1048576?'写真の合計が20MBを超えています。メール側で添付できない場合があります。':'写真を選択しました。共有前にプレビューで確認してください。');
+ changed();
+}
+function photoAsPNG(record){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.onload=()=>{
+   try{const canvas=document.createElement('canvas');canvas.width=img.naturalWidth;canvas.height=img.naturalHeight;canvas.getContext('2d').drawImage(img,0,0);canvas.toBlob(blob=>blob?resolve(blob):reject(Error('画像を変換できません')),'image/png');}catch(e){reject(e);}
+  };
+  img.onerror=()=>reject(Error('画像の読み込みに失敗しました'));img.src=record.url;
+ });
+}
+async function copyPhoto(slot){
+ const record=photoSlots[slot];if(!exchangeEnabled()||!record)return;
+ try{await navigator.clipboard.write([new ClipboardItem({'image/png':photoAsPNG(record)})]);photoStatus('写真をコピーしました。メールの該当するシリアルの直下で貼り付けてください。');}
+ catch(e){photoStatus('この環境では写真コピーができません。写真を保存するか、メールの添付機能を使ってください。');}
+}
+function downloadPhoto(slot){
+ const record=photoSlots[slot];if(!exchangeEnabled()||!record)return;
+ const a=document.createElement('a');a.href=record.url;a.download=filenameFor(slot,record.file);document.body.append(a);a.click();a.remove();
+ photoStatus('写真の保存を開始しました。メールの添付機能で選択してください。');
+}
+for(const slot of ['Before','After']){
+ $('photo'+slot).onchange=()=>selectPhoto(slot);
+ $('remove'+slot).onclick=()=>{dropPhoto(slot);photoStatus('写真の選択を解除しました。');changed();};
+ $('copy'+slot).onclick=()=>copyPhoto(slot);
+ $('save'+slot).onclick=()=>downloadPhoto(slot);
+ $('preview'+slot).onerror=()=>photoStatus('この形式はプレビューできません。写真を開いて確認してから共有してください。');
+}
+function reportFiles(){
+ if(!exchangeEnabled())return [];
+ return ['Before','After'].filter(slot=>photoSlots[slot]).map(slot=>{
+  const file=photoSlots[slot].file;return new File([file],filenameFor(slot,file),{type:file.type,lastModified:file.lastModified});
+ });
+}
+async function sharePhotoReport(){
+ if(!hasPhotos())return;
+ if(!checkMail())return;
+ const files=reportFiles();update();
+ if(typeof navigator.share!=='function'||typeof navigator.canShare!=='function'||!navigator.canShare({files})){
+  photoStatus('このブラウザでは写真の一括共有に対応していません。通常のメール作成から開き、写真を手動で添付してください。');return;
+ }
+ if(!transaction(archive))return;
+ try{await navigator.share({files,title:v('subject'),text:v('body')});photoStatus('共有画面に渡しました。宛先・件名・本文・写真を確認してから送信してください。');}
+ catch(e){if(e.name==='AbortError')photoStatus('共有をキャンセルしました。写真はそのままです。');else photoStatus('共有できませんでした。通常のメール作成と手動添付を使ってください。');}
+}
+function openMailWithPhotos(g){
+ if(hasPhotos()&&!confirm('このボタンでは写真を自動添付できません。メール画面で写真を手動で添付する場合はOKを押してください。写真付き共有へ戻るにはキャンセルを押してください。'))return;
+ return openMail(g);
+}
+
 
 function showError(e){
 $('error').textContent=String(e);
@@ -260,14 +400,15 @@ $('error').textContent=String(e);
 window.addEventListener('error',e=>showError(e.message));
 
 names.forEach((n,i)=>{
+const one=i===0;
 $('measure').insertAdjacentHTML(
 'beforeend',
-'<label>'+n+'</label><div class="pair">'+
-[0,1].map(j=>
+'<label>'+n+'</label><div class="'+(one?'measure-single':'pair')+'">'+
+(one?[0]:[0,1]).map(j=>
 '<div class="measure"><input id="m'+i+j+
 '" inputmode="decimal" placeholder="未測定">'+
 '<button data-lo="m'+i+j+'">LO</button></div>'
-).join('')+'</div>'
+).join('')+'</div>'+(one?'<input type="hidden" id="m01">':'')
 );
 });
 
@@ -285,7 +426,7 @@ $('dates').insertAdjacentHTML('beforeend',
 
 const fields=()=>Array.from(
 $('reportFields').querySelectorAll('input,select,textarea')
-).filter(x=>x.id&&!x.readOnly);
+).filter(x=>x.id&&!x.readOnly&&x.type!=='file');
 
 const selectedRepairs=()=>Array.from(
 document.querySelectorAll('[name=repair]:checked')
@@ -324,6 +465,7 @@ return '-'+s.replace(/^[-+]/,'');
 function measure(i){
 let a=negative(v('m'+i+'0'));
 let b=negative(v('m'+i+'1'));
+if(i===0)return a||b;
 return a&&b?a+'→'+b:a||b;
 }
 
@@ -349,7 +491,7 @@ return /^(?:\d+(?:\.\d+)?|\.\d+)$/.test(raw)&&Number.isFinite(Number(raw))?raw:'
 function calculateLoss(){
 const source=v('lightSourceOutput'), received=v('lightReceivedPower');
 const sourceAfter=v('lightSourceOutputAfter'), receivedAfter=v('lightReceivedPowerAfter');
-const cabinet=v('m00'), cabinetAfter=v('m01');
+const cabinet=v('m00')||v('m01');
 const beforeManual=manualLoss('manual'), afterManual=manualLoss('manualAfter');
 let before=source||received?lossDifference(source,received):'';
 let after=sourceAfter||receivedAfter?lossDifference(sourceAfter||source,receivedAfter):'';
@@ -357,9 +499,9 @@ let autoBefore=before, autoAfter=after;
 if(!source&&!received&&!beforeManual)
   before=autoBefore=lossDifference(cabinet,v('m30'));
 if(!sourceAfter&&!receivedAfter&&!afterManual)
-  after=autoAfter=lossDifference(cabinetAfter||cabinet,v('m31'));
+  after=autoAfter=lossDifference(cabinet,v('m31'));
 let legacy=false;
-if(!before&&!beforeManual&&!after&&!afterManual&&!source&&!received&&!sourceAfter&&!receivedAfter&&!cabinet&&!cabinetAfter){
+if(!before&&!beforeManual&&!after&&!afterManual&&!source&&!received&&!sourceAfter&&!receivedAfter&&!cabinet){
   before=autoBefore=lossDifference(v('m30'),v('m31'));
   legacy=!!before;
 }
@@ -396,7 +538,7 @@ lines.push(
 '',
 '故障：'+v('fault'),
 '修理：'+r.join('、'),
-'正常性確認：'+v('check'),
+'正常性確認：'+normalityText(),
 '有償：'+v('paid'),
 ''
 );
@@ -408,8 +550,20 @@ lines.push(n+' :'+
 });
 
 lines.push('','備考：'+v('notes'));
+const terminalLines=[];
+if(exchangeEnabled()){
+if(v('onuLampNote'))terminalLines.push('退室時ONUランプ状況：'+v('onuLampNote'));
+if(v('taLampNote'))terminalLines.push('TAランプ状況：'+v('taLampNote'));
+for(const slot of ['Before','After']){
+ const serial=v('serial'+slot);
+ if(serial||photoSlots[slot])terminalLines.push((slot==='Before'?'交換前端末シリアル':'交換後端末シリアル')+' '+serial);
+}
+if(terminalLines.length)lines.push('',...terminalLines);
+}
 $('body').value=lines.join('\n');
 }
+
+function normalityText(){return [v('check'),$('onuReplacedNormal').checked?'ONU交換後正常':''].filter(Boolean).join('、');}
 
 function collect(){
 let d={
@@ -417,7 +571,7 @@ _id:currentId,
 selectedRepairs:selectedRepairs()
 };
 
-fields().forEach(x=>d[x.id]=x.value);
+fields().forEach(x=>d[x.id]=x.type==='checkbox'?(x.checked?'1':''):x.value);
 return d;
 }
 
@@ -425,6 +579,7 @@ function restore(d={}){
 currentId=d._id||'';
 
 fields().forEach(x=>{
+if(x.type==='checkbox'){x.checked=d[x.id]==='1';return;}
 x.value=d[x.id]??(
 ['to','cc'].includes(x.id)
 ?state.addresses[x.id]??''
@@ -432,6 +587,12 @@ x.value=d[x.id]??(
 );
 });
 
+if(!v('m00')&&v('m01'))$('m00').value=v('m01');
+$('m01').value='';
+if(!Object.prototype.hasOwnProperty.call(d,'terminalExchange')){
+ $('terminalExchange').checked=['serialBefore','serialAfter','onuLampNote','taLampNote'].some(id=>!!v(id));
+}
+syncTerminalPanel();
 renderChoices(d.selectedRepairs||[]);
 update();
 }
@@ -513,12 +674,18 @@ changed();
 
 $('reportFields').addEventListener('input',e=>{
 let id=e.target.id;
+if(id==='terminalExchange')syncTerminalPanel();
+if(id==='fc'&&photosSelected()){
+ const next=v('fc').replace(/^FC/i,'');
+ if(photoCase&&next!==photoCase)clearPhotos('案件番号が変更されたため、写真の選択を解除しました。');
+ else photoCase=next;
+}
 if(['start','end'].includes(id))format(id,':');
 if(['d1','d2','d3'].includes(id))format(id,'/');
 changed();
 });
 
-$('reportFields').addEventListener('change',changed);
+$('reportFields').addEventListener('change',e=>{if(e.target.id==='terminalExchange')syncTerminalPanel();changed();});
 
 $('reportFields').addEventListener('focusout',e=>{
 if(/^m[0-3][01]$/.test(e.target.id)){
@@ -610,12 +777,13 @@ p.textContent=x.date;
 
 r.append(
 button('呼び出す',()=>{
-if(!confirm('現在の入力を履歴の内容に置き換えますか？'))return;
+if(!confirm('現在の入力を履歴の内容に置き換えますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
 
 if(transaction(()=>{
 restore(x.data);
 currentId=x.id;
 })){
+clearPhotos();update();persist();
 $('historyPanel').classList.add('hidden');
 scrollTo(0,0);
 }
@@ -656,12 +824,13 @@ b.onclick=()=>$(b.dataset.close).classList.add('hidden');
 });
 
 function reset(){
+clearPhotos();
 state.addresses={to:v('to'),cc:v('cc')};
 restore({});
 }
 
 $('newCase').onclick=()=>{
-if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'))return;
+if(!confirm('現在の案件を履歴に保存して、新規案件を開始しますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
 
 if(!v('fc')&&
 !confirm('案件番号がありません。入力内容を破棄しますか？'))return;
@@ -675,7 +844,7 @@ scrollTo(0,0);
 };
 
 $('clearFields').onclick=()=>{
-if(confirm('現在の入力内容を消去しますか？')){
+if(confirm('現在の入力内容を消去しますか？'+(photosSelected()?' 写真の選択も解除されます。':''))){
 transaction(reset);
 }
 };
@@ -839,7 +1008,7 @@ if(!f)return;
 
 let s=validate(JSON.parse(await f.text()));
 
-if(!confirm('現在のデータをバックアップの内容に置き換えますか？'))return;
+if(!confirm('現在のデータをバックアップの内容に置き換えますか？'+(photosSelected()?' 写真の選択は解除されます。':'')))return;
 
 let old=state;
 let d=collect();
@@ -857,6 +1026,7 @@ restore(d);
 return;
 }
 
+clearPhotos();update();persist();
 alert('復元しました');
 
 }catch(err){
@@ -929,6 +1099,7 @@ for(let i=0;i<4;i++){
 for(let j=0;j<2;j++){
 
 let id='m'+i+j;
+if(id==='m01')continue;
 let s=v(id);
 
 if(s&&!/^(?:LO|[-+]?\d+(?:\.\d+)?)$/i.test(s)){
@@ -977,8 +1148,9 @@ location.href='mailto:'+e(v('to'))+'?'+q;
 }
 }
 
-$('gmail').onclick=()=>openMail(true);
-$('mail').onclick=()=>openMail(false);
+$('gmail').onclick=()=>openMailWithPhotos(true);
+$('mail').onclick=()=>openMailWithPhotos(false);
+$('sharePhotos').onclick=sharePhotoReport;
 
 const reportWarning=$('reportWarning');
 let pendingReport=null;
@@ -995,7 +1167,7 @@ const losses=calculateLoss();
 if(!losses.before&&!losses.after)add('ロス','manual');
 if(!v('fault'))add('故障','fault');
 if(!selectedRepairs().length&&!v('extra'))add('修理','repairs');
-if(!v('check'))add('正常性確認','check');
+if(!normalityText())add('正常性確認','check');
 if(!v('paid'))add('有償','paid');
 return missing;
 }
@@ -1041,7 +1213,7 @@ return action();
 };
 $('reportFields').addEventListener('input',clearReportMarks);
 $('reportFields').addEventListener('change',clearReportMarks);
-for(const id of ['gmail','mail','copyBody']){
+for(const id of ['gmail','mail','copyBody','sharePhotos']){
 const control=$(id);
 const action=control.onclick;
 if(typeof action==='function')control.onclick=()=>withReportCheck(()=>action.call(control));
@@ -1064,9 +1236,71 @@ persist();
 
 window.addEventListener('pagehide',persist);
 
+// The explicit update action checks the published files and retains local storage.
+function timeoutTask(promise,ms=12000){
+return new Promise((resolve,reject)=>{
+ const timer=setTimeout(()=>reject(Error('通信がタイムアウトしました')),ms);
+ Promise.resolve(promise).then(x=>{clearTimeout(timer);resolve(x)},e=>{clearTimeout(timer);reject(e)});
+});
+}
+function waitWorker(worker){
+ if(!worker||['installed','activated','redundant'].includes(worker.state))return Promise.resolve();
+ return timeoutTask(new Promise(resolve=>{
+  const fn=()=>{if(['installed','activated','redundant'].includes(worker.state)){worker.removeEventListener('statechange',fn);resolve()}};
+  worker.addEventListener('statechange',fn);fn();
+ }));
+}
+function activateWaiting(reg){
+ const worker=reg.waiting;
+ if(!worker)return Promise.resolve(false);
+ return timeoutTask(new Promise((resolve,reject)=>{
+  const service=navigator.serviceWorker;
+  function cleanup(){service.removeEventListener('controllerchange',change);worker.removeEventListener('statechange',state)}
+  function change(){if(service.controller===worker){cleanup();resolve(true)}}
+  function state(){if(worker.state==='redundant'){cleanup();reject(Error('更新の準備に失敗しました'))}else if(worker.state==='activated'){cleanup();resolve(true)}}
+  service.addEventListener('controllerchange',change);worker.addEventListener('statechange',state);
+  worker.postMessage({type:'ONSITE_SKIP_WAITING'});change();state();
+ }));
+}
+async function refreshApp(){
+ const button=$('updateApp'), status=$('updateStatus');
+ if(button.disabled)return;
+ if(!persist()){status.textContent='下書きの保存に失敗したため更新を中止しました。';return;}
+ if(navigator.onLine===false){status.textContent='ネットに接続してから更新してください。';return;}
+ button.disabled=true;status.textContent='最新版を確認中…';
+ try{
+  const stamp=Date.now().toString();
+  const checkUrl=new URL('./index.html',location.href);checkUrl.searchParams.set('_onsite_update',stamp);
+  const response=await timeoutTask(fetch(checkUrl.href,{cache:'no-store',credentials:'same-origin'}));
+  if(!response.ok)throw Error('公開版を読み込めません');
+  const doc=new DOMParser().parseFromString(await timeoutTask(response.text()),'text/html');
+  const version=doc.querySelector('#appVersion, h1 + small')?.textContent.match(/Ver\.\d+(?:\.\d+)+/)?.[0];
+  const current=$('appVersion').textContent.match(/Ver\.\d+(?:\.\d+)+/)?.[0];
+  if(!version)throw Error('公開版のバージョンを確認できません');
+  let activated=false;
+  if('serviceWorker' in navigator){
+   const reg=await timeoutTask(navigator.serviceWorker.getRegistration());
+   if(reg){await timeoutTask(reg.update());await waitWorker(reg.installing);activated=await activateWaiting(reg);}
+  }
+  if(version===current&&!activated){status.textContent='現在のバージョンが最新版です（'+current+'）。';return;}
+  if(photosSelected()&&!confirm('選択中の写真は更新すると解除されます。続けますか？')){status.textContent='更新を中止しました。';return;}
+  if(!persist())throw Error('下書きを保存できません');
+  status.textContent='最新版 '+version+' を開きます…';
+  const target=new URL(location.href);target.searchParams.set('_onsite_update',stamp);
+  location.replace(target.href);
+ }catch(e){status.textContent='更新できませんでした。通信を確認してもう一度お試しください。';showError(e);}
+ finally{button.disabled=false;}
+}
+$('updateApp').onclick=refreshApp;
+if(new URL(location.href).searchParams.has('_onsite_update')){
+ const clean=new URL(location.href);clean.searchParams.delete('_onsite_update');
+ try{history.replaceState(null,'',clean.href);}catch(e){}
+ $('updateStatus').textContent='更新確認後のバージョン：'+$('appVersion').textContent.split(' ／')[0];
+}
+
 if('serviceWorker' in navigator){
 
-navigator.serviceWorker.register('./sw.js')
+navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
 .then(()=>navigator.serviceWorker.ready)
 .then(()=>{
 $('offline').textContent='圏外起動の準備済み（実機確認推奨）';
